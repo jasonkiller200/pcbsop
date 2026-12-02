@@ -1,0 +1,70 @@
+/** IndexedDB 離線待傳佇列（outbox）+ 冪等 UUID。
+ * item 結構：{ id: client_uuid, sopId, title, content, photo: Blob|null, photoName, createdAt }
+ */
+const DB_NAME = "pcbsop_outbox";
+const STORE = "items";
+
+export function uuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (window.crypto && crypto.getRandomValues
+      ? crypto.getRandomValues(new Uint8Array(1))[0]
+      : Math.floor(Math.random() * 16)) & 15;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE)) {
+        req.result.createObjectStore(STORE, { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function withStore(mode, fn) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(STORE, mode);
+    const req = fn(t.objectStore(STORE));
+    t.oncomplete = () => resolve(req && req.result !== undefined ? req.result : undefined);
+    t.onerror = () => reject(t.error);
+  });
+}
+
+export async function outboxAdd(item) {
+  await withStore("readwrite", (s) => s.put(item));
+}
+
+export async function outboxGetAll() {
+  return (await withStore("readonly", (s) => s.getAll())) || [];
+}
+
+export async function outboxRemove(id) {
+  await withStore("readwrite", (s) => s.delete(id));
+}
+
+/** 逐項同步 outbox 到伺服器（同一組 REST 端點 + client_uuid 冪等）。
+ * 任一項失敗即停止（稍後重試；重傳不會重複寫入）。
+ */
+export async function syncOutbox() {
+  if (!navigator.onLine) return;
+  const items = (await outboxGetAll()).sort((a, b) =>
+    String(a.createdAt).localeCompare(String(b.createdAt)));
+  for (const item of items) {
+    const fd = new FormData();
+    fd.append("title", item.title);
+    fd.append("content", item.content || "");
+    if (item.photo) fd.append("photo", item.photo, item.photoName || "step.jpg");
+    fd.append("client_uuid", item.id);
+    const res = await fetch(`/api/sops/${item.sopId}/steps`, { method: "POST", body: fd });
+    if (!res.ok) break;
+    await outboxRemove(item.id);
+  }
+}

@@ -1,0 +1,42 @@
+"""Flask Application Factory。"""
+import os
+from flask import Flask
+
+import config
+from .models.database import init_db
+from .models.user import seed_admin
+from .views.page_routes import bp as page_bp
+from .views.api_routes import bp as api_bp
+from .controllers.auth_controller import bp as auth_bp
+from .controllers.sop_controller import bp as sops_bp
+
+
+def _load_or_create_secret_key() -> str:
+    """Flask session 簽章金鑰：固定於 .secret_key（首次啟動產生），重啟後 session 仍有效。"""
+    path = config.SECRET_FILE
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            key = f.read().strip()
+            if key:
+                return key
+    key = os.urandom(32).hex()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(key)
+    return key
+
+
+def create_app() -> Flask:
+    app = Flask(__name__)
+    app.secret_key = _load_or_create_secret_key()
+
+    os.makedirs(config.MEDIA_DIR, exist_ok=True)
+    os.makedirs(config.BACKUP_DIR, exist_ok=True)
+    init_db(config.DB_PATH)
+    seed_admin(config.DB_PATH, config.DEFAULT_ADMIN_USERNAME, config.DEFAULT_ADMIN_PASSWORD)
+
+    app.register_blueprint(page_bp)
+    app.register_blueprint(api_bp)
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(sops_bp)
+    return app

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PCB 鑽孔機裝配 SOP 系統</title>
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/field.css">
+</head>
+<body>
+  <!-- 登入畫面 -->
+  <div id="login-view" class="login-wrap hidden">
+    <form id="login-form" class="login-card">
+      <h1>PCB 鑽孔機裝配 SOP 系統</h1>
+      <p class="login-sub">PCB Drill Assembly SOP System</p>
+      <label>帳號
+        <input id="login-username" autocomplete="username" required>
+      </label>
+      <label>密碼
+        <input id="login-password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit">登入</button>
+      <p id="login-error" class="login-error hidden"></p>
+    </form>
+  </div>
+
+  <!-- 主畫面（M1–M4 模式掛載處） -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="topbar-title">PCB 鑽孔機裝配 SOP 系統</div>
+      <div class="topbar-right">
+        <span id="me-display"></span>
+        <button id="logout-btn">登出</button>
+      </div>
+    </header>
+    <!-- 離線待上傳列 -->
+    <div id="outbox-bar" class="outbox-bar hidden">
+      <span id="outbox-count"></span>
+      <button id="outbox-sync-btn">立即同步</button>
+    </div>
+
+    <div id="role-gate" class="view hidden">
+      <p class="empty-tip">目前版本（M1 現場捕捉）只開放管理員使用。裝配者功能於 M3 上線。</p>
+    </div>
+
+    <!-- SOP 清單 -->
+    <section id="sop-list-view" class="view hidden">
+      <div class="view-head">
+        <h2>SOP 清單</h2>
+        <button id="new-sop-btn" class="btn-primary">＋ 新建 SOP</button>
+      </div>
+      <form id="new-sop-form" class="new-sop-form hidden">
+        <input id="new-sop-title" placeholder="SOP 標題（例：鑽孔機主軸裝配）" required>
+        <input id="new-sop-model" placeholder="機型（選填，例：PD-200）">
+        <div class="form-actions">
+          <button type="submit" class="btn-primary">建立</button>
+          <button type="button" id="new-sop-cancel" class="btn-ghost">取消</button>
+        </div>
+      </form>
+      <div id="sop-list" class="sop-list"></div>
+    </section>
+
+    <!-- SOP 詳情（M1 現場捕捉） -->
+    <section id="sop-detail-view" class="view hidden">
+      <div class="view-head">
+        <button id="back-btn" class="btn-ghost">← 返回</button>
+        <h2 id="sop-detail-title"></h2>
+        <span id="sop-detail-badge" class="badge-static"></span>
+      </div>
+      <p id="sop-detail-sub" class="muted"></p>
+
+      <div id="step-list" class="step-list"></div>
+      <p id="step-empty" class="empty-tip hidden">還沒有步驟。用下面的「新步驟」拍照 + 語音開始記錄。</p>
+
+      <!-- 新步驟捕捉卡 -->
+      <form id="capture-form" class="capture-card">
+        <h3>新步驟</h3>
+        <div class="capture-photo">
+          <label class="btn-ghost cam-btn">📷 拍照
+            <input id="capture-photo-input" type="file" accept="image/*" capture="environment" hidden>
+          </label>
+          <img id="capture-photo-preview" class="photo-preview hidden" alt="預覽">
+          <button type="button" id="capture-photo-remove" class="btn-ghost hidden">移除照片</button>
+        </div>
+        <input id="capture-title" class="capture-title" placeholder="步驟標題（例：安裝主軸軸承）" required>
+        <div class="voice-row">
+          <button type="button" id="voice-btn" class="voice-btn">🎙 開始語音輸入</button>
+          <span id="voice-status" class="muted"></span>
+        </div>
+        <div id="voice-interim" class="voice-interim hidden"></div>
+        <textarea id="capture-content" rows="5" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
+        <div class="form-actions">
+          <button type="submit" class="btn-primary">儲存步驟</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- 圖片燈箱 -->
+  <div id="lightbox" class="lightbox hidden">
+    <img id="lightbox-img" alt="">
+    <button id="lightbox-close">✕</button>
+  </div>
+
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

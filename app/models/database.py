@@ -1,0 +1,217 @@
+"""SQLite 短命連線管理、Schema 建立與版本遷移。
+
+每筆操作使用獨立連線（context manager），操作完即關閉 —— 同 moto 模式，
+適合 waitress 多執行緒環境，不需長命連線池。
+"""
+import os
+import sqlite3
+from contextlib import contextmanager
+
+SCHEMA_VERSION = 2
+
+SCHEMA_TABLES = (
+    "meta",
+    "users",
+    "sops",
+    "sop_revisions",
+    "sop_steps",
+    "sop_check_items",
+    "work_orders",
+    "work_order_steps",
+    "work_order_check_values",
+    "ai_sessions",
+    "ai_messages",
+    "sync_mutations",
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+
+-- 使用者（admin / operator）
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'operator',
+  preferred_lang TEXT NOT NULL DEFAULT 'zh',
+  created_at TEXT NOT NULL
+);
+
+-- SOP 主檔
+CREATE TABLE IF NOT EXISTS sops (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title_zh TEXT NOT NULL,
+  title_en TEXT,
+  machine_model TEXT,
+  current_revision INTEGER NOT NULL DEFAULT 0,
+  draft_revision_id INTEGER REFERENCES sop_revisions(id),
+  status TEXT NOT NULL DEFAULT 'draft',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- SOP 修訂快照（步驟資料以修訂為單位存整份快照）
+CREATE TABLE IF NOT EXISTS sop_revisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sop_id INTEGER NOT NULL REFERENCES sops(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  note TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE(sop_id, revision)
+);
+
+-- 步驟（屬某修訂；中英雙語欄位；photo_names 為 JSON 檔名清單）
+CREATE TABLE IF NOT EXISTS sop_steps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sop_id INTEGER NOT NULL REFERENCES sops(id) ON DELETE CASCADE,
+  revision_id INTEGER NOT NULL REFERENCES sop_revisions(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  title_zh TEXT NOT NULL,
+  title_en TEXT,
+  content_zh TEXT,
+  content_en TEXT,
+  warnings_zh TEXT,
+  warnings_en TEXT,
+  tool TEXT,
+  spec TEXT,
+  photo_names TEXT,
+  duration_min INTEGER,
+  client_uuid TEXT UNIQUE,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sop_steps_revision ON sop_steps(revision_id, seq);
+
+-- 每步的自檢項目定義（type: bool / number / text / photo）
+CREATE TABLE IF NOT EXISTS sop_check_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  step_id INTEGER NOT NULL REFERENCES sop_steps(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  label_zh TEXT NOT NULL,
+  label_en TEXT,
+  type TEXT NOT NULL DEFAULT 'bool',
+  unit TEXT,
+  min_value REAL,
+  max_value REAL,
+  required INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_sop_check_items_step ON sop_check_items(step_id, seq);
+
+-- 裝配工單（執行時鎖定 SOP 修訂版）
+CREATE TABLE IF NOT EXISTS work_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sop_id INTEGER NOT NULL REFERENCES sops(id) ON DELETE CASCADE,
+  revision_id INTEGER NOT NULL REFERENCES sop_revisions(id),
+  unit_serial TEXT,
+  operator_id INTEGER NOT NULL REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'in_progress',
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_work_orders_sop ON work_orders(sop_id, status);
+
+-- 工單逐步核對（client_uuid 供離線同步冪等去重）
+CREATE TABLE IF NOT EXISTS work_order_steps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  work_order_id INTEGER NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+  step_id INTEGER NOT NULL REFERENCES sop_steps(id),
+  status TEXT NOT NULL DEFAULT 'pending',
+  checked_at TEXT,
+  photo_names TEXT,
+  client_uuid TEXT UNIQUE,
+  UNIQUE(work_order_id, step_id)
+);
+CREATE INDEX IF NOT EXISTS idx_work_order_steps_wo ON work_order_steps(work_order_id, step_id);
+
+-- 自檢值（number 超容差自動 passed=0）
+CREATE TABLE IF NOT EXISTS work_order_check_values (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  work_order_step_id INTEGER NOT NULL REFERENCES work_order_steps(id) ON DELETE CASCADE,
+  check_item_id INTEGER NOT NULL REFERENCES sop_check_items(id),
+  value_text TEXT,
+  photo_name TEXT,
+  passed INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_wocv_step ON work_order_check_values(work_order_step_id);
+
+-- AI 助手對話（M4 啟用；結構同 moto）
+CREATE TABLE IF NOT EXISTS ai_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sop_id INTEGER NOT NULL REFERENCES sops(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  engine TEXT,
+  model TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_sessions_sop ON ai_sessions(sop_id);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL REFERENCES ai_sessions(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  content TEXT,
+  attachments TEXT
+);
+
+-- 離線同步：已執行的 client_uuid（冪等去重，同 moto sync_mutations）
+CREATE TABLE IF NOT EXISTS sync_mutations (
+  client_uuid TEXT PRIMARY KEY,
+  payload TEXT,
+  applied_at TEXT NOT NULL
+);
+"""
+
+
+@contextmanager
+def get_db(db_path: str):
+    """短命 SQLite 連線：進入時開啟，離開時 commit（異常時 rollback）並關閉。"""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _current_version(conn: sqlite3.Connection) -> int:
+    row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+    return int(row["value"]) if row else 0
+
+
+def _migrate(conn: sqlite3.Connection, from_version: int) -> None:
+    """版本遷移：舊庫升級到 SCHEMA_VERSION（新庫由 SCHEMA 直接建立）。"""
+    if from_version < 2:
+        # v2：sops 加 draft_revision_id（目前草稿修訂）
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(sops)")}
+        if "draft_revision_id" not in cols:
+            conn.execute(
+                "ALTER TABLE sops ADD COLUMN draft_revision_id INTEGER "
+                "REFERENCES sop_revisions(id)"
+            )
+
+
+def init_db(db_path: str) -> None:
+    """建表 + 版本遷移（啟動時呼叫；idempotent）。"""
+    parent = os.path.dirname(db_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with get_db(db_path) as conn:
+        conn.executescript(SCHEMA)
+        version = _current_version(conn)
+        if version < SCHEMA_VERSION:
+            _migrate(conn, version)
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
+                (str(SCHEMA_VERSION),),
+            )

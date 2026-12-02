@@ -1,0 +1,1 @@
+"""Model 層：SQLite 短命連線、Schema 遷移、資料 CRUD。"""

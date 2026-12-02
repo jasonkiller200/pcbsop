@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+sop.db
+sop_media/
+backups/
+server.log
+server.pid
+.secret_key
+.pytest_cache/

@@ -1,0 +1,216 @@
+/* M1 現場捕捉：SOP 清單 + 步驟捕捉（手機優先） */
+.view { padding: 16px; max-width: 760px; margin: 0 auto; }
+.view-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.view-head h2 { font-size: 17px; flex: 1; }
+
+.btn-primary {
+  padding: 9px 16px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.btn-ghost {
+  padding: 8px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.btn-ghost:hover { background: var(--bg); }
+
+/* 離線待上傳列 */
+.outbox-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px;
+  background: #fef3c7;
+  border-bottom: 1px solid #fcd34d;
+  font-size: 13px;
+  color: #92400e;
+}
+.outbox-bar button {
+  padding: 5px 12px;
+  border: 1px solid #f59e0b;
+  background: #fff;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* SOP 清單 */
+.new-sop-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.new-sop-form input {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.form-actions { display: flex; gap: 8px; }
+
+.sop-list { display: flex; flex-direction: column; gap: 10px; }
+.sop-card {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  cursor: pointer;
+}
+.sop-card:hover { border-color: var(--accent); }
+.sop-card-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.sop-card-sub { font-size: 12px; }
+.badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.badge-static {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.muted { color: var(--muted); }
+.empty-tip { color: var(--muted); font-size: 13px; padding: 8px 0; }
+
+/* 步驟清單 */
+.step-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.step-item {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+.step-item-head { display: flex; align-items: center; gap: 8px; }
+.step-seq {
+  min-width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.step-item-title { flex: 1; font-size: 14px; font-weight: 600; }
+.step-del { border: none; background: none; cursor: pointer; font-size: 14px; opacity: 0.6; }
+.step-del:hover { opacity: 1; }
+.step-item-content {
+  font-size: 13px;
+  color: var(--text);
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
+.step-photos { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.step-thumb {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+/* 新步驟捕捉卡 */
+.capture-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.capture-card h3 { font-size: 15px; }
+.capture-photo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.photo-preview {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.capture-title {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 15px;
+}
+.voice-row { display: flex; align-items: center; gap: 10px; }
+.voice-btn {
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-size: 14px;
+  cursor: pointer;
+}
+.voice-btn.voice-active {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+  animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+.voice-interim {
+  font-size: 13px;
+  color: var(--muted);
+  font-style: italic;
+  min-height: 18px;
+}
+.capture-card textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+/* 圖片燈箱 */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+.lightbox button {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 28px;
+  cursor: pointer;
+}
