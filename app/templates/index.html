@@ -3,25 +3,33 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>PCB 鑽孔機裝配 SOP 系統</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
   <link rel="stylesheet" href="/static/css/base.css">
   <link rel="stylesheet" href="/static/css/field.css">
   <link rel="stylesheet" href="/static/css/editor.css">
   <link rel="stylesheet" href="/static/css/checklist.css">
+  <link rel="stylesheet" href="/static/css/ai-assistant.css">
 </head>
 <body>
   <!-- 登入畫面 -->
   <div id="login-view" class="login-wrap hidden">
     <form id="login-form" class="login-card">
-      <h1>PCB 鑽孔機裝配 SOP 系統</h1>
-      <p class="login-sub">PCB Drill Assembly SOP System</p>
-      <label>帳號
+      <h1 data-i18n="appTitle">PCB 鑽孔機裝配 SOP 系統</h1>
+      <p class="login-sub" data-i18n="appSubtitle">PCB Drill Assembly SOP System</p>
+      <label>
+        <span data-i18n="loginUsername">帳號</span>
         <input id="login-username" autocomplete="username" required>
       </label>
-      <label>密碼
+      <label>
+        <span data-i18n="loginPassword">密碼</span>
         <input id="login-password" type="password" autocomplete="current-password" required>
       </label>
-      <button type="submit">登入</button>
+      <button type="submit" data-i18n="loginBtn">登入</button>
       <p id="login-error" class="login-error hidden"></p>
     </form>
   </div>
@@ -31,24 +39,29 @@
     <header class="topbar">
       <div id="topbar-title" class="topbar-title">PCB 鑽孔機裝配 SOP 系統</div>
       <div class="topbar-right">
-        <button type="button" id="nav-sop-btn" class="nav-btn hidden">SOP 管理</button>
-        <button type="button" id="nav-checklist-btn" class="nav-btn hidden">裝配執行</button>
-        <div id="lang-switcher" class="lang-switcher hidden">
+        <span id="offline-badge" class="offline-badge hidden">離線</span>
+        <div id="backup-wrap" class="backup-wrap hidden">
+          <button type="button" id="backup-btn" data-i18n="backupBtn">備份</button>
+          <span id="backup-last-time" class="backup-time"></span>
+        </div>
+        <button type="button" id="nav-sop-btn" class="nav-btn hidden" data-i18n="navSop">SOP 管理</button>
+        <button type="button" id="nav-checklist-btn" class="nav-btn hidden" data-i18n="navChecklist">裝配執行</button>
+        <div id="lang-switcher" class="lang-switcher">
           <button type="button" class="lang-btn" data-lang="zh">中</button>
           <button type="button" class="lang-btn" data-lang="en">EN</button>
         </div>
         <span id="me-display"></span>
-        <button id="logout-btn">登出</button>
+        <button id="logout-btn" data-i18n="logout">登出</button>
       </div>
     </header>
     <!-- 離線待上傳列 -->
     <div id="outbox-bar" class="outbox-bar hidden">
       <span id="outbox-count"></span>
-      <button id="outbox-sync-btn">立即同步</button>
+      <button id="outbox-sync-btn" data-i18n="outboxSyncNow">立即同步</button>
     </div>
 
     <div id="role-gate" class="view hidden">
-      <p class="empty-tip">目前版本只開放管理員使用。</p>
+      <p class="empty-tip" data-i18n="roleGateTip">目前版本只開放管理員使用。</p>
     </div>
 
     <!-- 模式 C：裝配執行（M3） -->
@@ -57,15 +70,15 @@
     <!-- SOP 清單 -->
     <section id="sop-list-view" class="view hidden">
       <div class="view-head">
-        <h2>SOP 清單</h2>
-        <button id="new-sop-btn" class="btn-primary">＋ 新建 SOP</button>
+        <h2 data-i18n="sopListTitle">SOP 清單</h2>
+        <button id="new-sop-btn" class="btn-primary" data-i18n="newSopBtn">＋ 新建 SOP</button>
       </div>
       <form id="new-sop-form" class="new-sop-form hidden">
-        <input id="new-sop-title" placeholder="SOP 標題（例：鑽孔機主軸裝配）" required>
-        <input id="new-sop-model" placeholder="機型（選填，例：PD-200）">
+        <input id="new-sop-title" data-i18n-placeholder="newSopTitlePlaceholder" placeholder="SOP 標題（例：鑽孔機主軸裝配）" required>
+        <input id="new-sop-model" data-i18n-placeholder="newSopModelPlaceholder" placeholder="機型（選填，例：PD-200）">
         <div class="form-actions">
-          <button type="submit" class="btn-primary">建立</button>
-          <button type="button" id="new-sop-cancel" class="btn-ghost">取消</button>
+          <button type="submit" class="btn-primary" data-i18n="createBtn">建立</button>
+          <button type="button" id="new-sop-cancel" class="btn-ghost" data-i18n="cancel">取消</button>
         </div>
       </form>
       <div id="sop-list" class="sop-list"></div>
@@ -75,7 +88,7 @@
     <section id="sop-detail-view" class="view hidden">
       <div class="sop-header">
         <div class="sop-header-top">
-          <button id="back-btn" class="btn-ghost">← 返回</button>
+          <button id="back-btn" class="btn-ghost" data-i18n="backBtn">← 返回</button>
           <div class="sop-title-block">
             <div class="sop-title-row">
               <h2 id="sop-detail-title"></h2>
@@ -84,28 +97,33 @@
             <p id="sop-detail-sub" class="muted sop-sub-line"></p>
           </div>
           <div class="sop-header-actions">
-            <span id="engine-status-badge" class="engine-badge">檢測翻譯引擎…</span>
-            <button type="button" id="edit-sop-btn" class="btn-ghost">編輯標題/機型</button>
-            <button type="button" id="translate-all-btn" class="btn-ghost">全部翻譯</button>
-            <button type="button" id="revisions-btn" class="btn-ghost">修訂歷史</button>
-            <button type="button" id="publish-btn" class="btn-primary">發佈</button>
+            <span id="engine-status-badge" class="engine-badge" data-i18n="engineChecking">檢測翻譯引擎…</span>
+            <button type="button" id="sop-ai-btn" class="btn-ai">🤖 <span data-i18n="aiAssistant">AI 助手</span></button>
+            <button type="button" id="print-sop-btn" class="btn-ghost" data-i18n="printSop">🖨 列印工作指示單</button>
+            <button type="button" id="edit-sop-btn" class="btn-ghost" data-i18n="editSopMetaBtn">編輯標題/機型</button>
+            <button type="button" id="translate-all-btn" class="btn-ghost" data-i18n="translateAllBtn">全部翻譯</button>
+            <button type="button" id="revisions-btn" class="btn-ghost" data-i18n="revisionsBtn">修訂歷史</button>
+            <button type="button" id="publish-btn" class="btn-primary" data-i18n="publishBtn">發佈</button>
           </div>
         </div>
 
         <!-- 行內編輯 SOP 主檔 -->
         <form id="sop-meta-form" class="sop-meta-form hidden">
-          <label>SOP 標題（中文）
+          <label>
+            <span data-i18n="sopTitleZhLabel">SOP 標題（中文）</span>
             <input id="sop-meta-title-zh" required>
           </label>
-          <label>SOP 標題（英文）
-            <input id="sop-meta-title-en" placeholder="English title">
+          <label>
+            <span data-i18n="sopTitleEnLabel">SOP 標題（英文）</span>
+            <input id="sop-meta-title-en" data-i18n-placeholder="sopTitleEnPlaceholder" placeholder="English title">
           </label>
-          <label>機型
-            <input id="sop-meta-model" placeholder="例：PD-200">
+          <label>
+            <span data-i18n="machineModelLabel">機型</span>
+            <input id="sop-meta-model" data-i18n-placeholder="machineModelPlaceholder" placeholder="例：PD-200">
           </label>
           <div class="sop-meta-actions">
-            <button type="submit" class="btn-primary">儲存主檔</button>
-            <button type="button" id="sop-meta-cancel" class="btn-ghost">取消</button>
+            <button type="submit" class="btn-primary" data-i18n="saveSopMetaBtn">儲存主檔</button>
+            <button type="button" id="sop-meta-cancel" class="btn-ghost" data-i18n="cancel">取消</button>
           </div>
         </form>
       </div>
@@ -121,31 +139,32 @@
         <!-- 左側：步驟清單 + 快速加步驟（M1 現場捕捉） -->
         <div class="editor-sidebar">
           <div class="sidebar-section-head">
-            <span>步驟清單（拖曳排序・點選編輯）</span>
+            <span data-i18n="stepListHeading">步驟清單（拖曳排序・點選編輯）</span>
             <span id="step-count-label"></span>
           </div>
           <div id="step-list" class="step-list"></div>
-          <p id="step-empty" class="empty-tip hidden">還沒有步驟。用下面的「新步驟」拍照 + 語音開始記錄。</p>
+          <p id="step-empty" class="empty-tip hidden" data-i18n="stepListEmpty">還沒有步驟。用下面的「新步驟」拍照 + 語音開始記錄。</p>
 
           <!-- 新步驟捕捉卡（M1 現場捕捉入口） -->
           <form id="capture-form" class="capture-card">
-            <h3>＋ 快速加步驟</h3>
+            <h3 data-i18n="captureCardTitle">＋ 快速加步驟</h3>
             <div class="capture-photo">
-              <label class="btn-ghost cam-btn">📷 拍照
+              <label class="btn-ghost cam-btn">
+                <span data-i18n="capturePhotoBtn">📷 拍照</span>
                 <input id="capture-photo-input" type="file" accept="image/*" capture="environment" hidden>
               </label>
-              <img id="capture-photo-preview" class="photo-preview hidden" alt="預覽">
-              <button type="button" id="capture-photo-remove" class="btn-ghost hidden">移除照片</button>
+              <img id="capture-photo-preview" class="photo-preview hidden" data-i18n-alt="capturePhotoAlt" alt="預覽">
+              <button type="button" id="capture-photo-remove" class="btn-ghost hidden" data-i18n="capturePhotoRemove">移除照片</button>
             </div>
-            <input id="capture-title" class="capture-title" placeholder="步驟標題（例：安裝主軸軸承）" required>
+            <input id="capture-title" class="capture-title" data-i18n-placeholder="captureTitlePlaceholder" placeholder="步驟標題（例：安裝主軸軸承）" required>
             <div class="voice-row">
-              <button type="button" id="voice-btn" class="voice-btn">🎙 開始語音輸入</button>
+              <button type="button" id="voice-btn" class="voice-btn" data-i18n="voiceStartBtn">🎙 開始語音輸入</button>
               <span id="voice-status" class="muted"></span>
             </div>
             <div id="voice-interim" class="voice-interim hidden"></div>
-            <textarea id="capture-content" rows="4" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
+            <textarea id="capture-content" rows="4" data-i18n-placeholder="captureContentPlaceholder" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
             <div class="form-actions">
-              <button type="submit" class="btn-primary">儲存步驟</button>
+              <button type="submit" class="btn-primary" data-i18n="saveStepBtn">儲存步驟</button>
             </div>
           </form>
         </div>

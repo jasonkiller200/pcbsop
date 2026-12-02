@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>裝配工單 #{{ wo.id }} — {{ wo.sop_title_zh }}</title>
+  <style>
+    @page { size: A4; margin: 12mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, "Microsoft JhengHei", sans-serif;
+      color: #111827;
+      background: #f3f4f6;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .print-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 20px;
+      background: #ffffff;
+      border-bottom: 1px solid #d1d5db;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .print-toolbar-actions { display: flex; gap: 8px; }
+    .btn {
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid #d1d5db;
+      background: #ffffff;
+      color: #111827;
+    }
+    .btn-primary { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+    .sheet {
+      max-width: 210mm;
+      margin: 16px auto;
+      background: #ffffff;
+      padding: 18px 22px;
+      border: 1px solid #d1d5db;
+    }
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 2px solid #111827;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+    .doc-header h1 { font-size: 20px; }
+    .doc-sub { font-size: 12px; color: #4b5563; }
+    .doc-id { font-size: 16px; font-weight: 700; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px 14px;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      background: #f9fafb;
+    }
+    .meta-item { display: flex; flex-direction: column; }
+    .meta-item.full { grid-column: 1 / -1; }
+    .meta-label { font-size: 11px; color: #6b7280; font-weight: 600; }
+    .meta-val { font-size: 13px; font-weight: 600; white-space: pre-wrap; }
+    .status-passed { color: #15803d; }
+    .status-failed { color: #dc2626; }
+    .status-in_progress { color: #1d4ed8; }
+    table.steps-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    table.steps-table th,
+    table.steps-table td {
+      border: 1px solid #9ca3af;
+      padding: 6px 7px;
+      vertical-align: top;
+      text-align: left;
+    }
+    table.steps-table th {
+      background: #f3f4f6;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    table.steps-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .col-seq { width: 34px; text-align: center !important; font-weight: 700; }
+    .col-time { width: 112px; white-space: nowrap; }
+    .title-en { color: #4b5563; font-size: 11px; margin-top: 2px; }
+    .ci-list { list-style: none; display: flex; flex-direction: column; gap: 3px; }
+    .ci-item { font-size: 12px; }
+    .ng { color: #dc2626; font-weight: 700; }
+    .ok { color: #15803d; font-weight: 700; }
+    .photo-wrap { display: flex; flex-wrap: wrap; gap: 4px; }
+    .print-thumb {
+      max-height: 68px;
+      max-width: 90px;
+      object-fit: cover;
+      border: 1px solid #d1d5db;
+      border-radius: 3px;
+    }
+    .muted { color: #6b7280; }
+    @media print {
+      body { background: #ffffff; }
+      .print-toolbar { display: none !important; }
+      .sheet { max-width: none; margin: 0; padding: 0; border: none; }
+      table.steps-table thead { display: table-header-group; }
+      table.steps-table tr { break-inside: avoid; page-break-inside: avoid; }
+      .print-thumb { max-height: 60px; max-width: 80px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <span>裝配工單 #{{ wo.id }} / Work Order #{{ wo.id }}</span>
+    <div class="print-toolbar-actions">
+      <button type="button" class="btn btn-primary" onclick="window.print()">列印 / Print</button>
+      <button type="button" class="btn" onclick="window.close()">關閉 / Close</button>
+    </div>
+  </div>
+
+  <main class="sheet">
+    <div class="doc-header">
+      <div>
+        <h1>裝配工單</h1>
+        <div class="doc-sub">Assembly Work Order</div>
+      </div>
+      <div class="doc-id">#{{ wo.id }}</div>
+    </div>
+
+    <section class="meta-grid">
+      <div class="meta-item">
+        <span class="meta-label">工單號 / Work Order</span>
+        <span class="meta-val">#{{ wo.id }}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">機台編號 / Unit Serial</span>
+        <span class="meta-val">{{ wo.unit_serial or '—' }}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">結論 / Result</span>
+        <span class="meta-val status-{{ wo.status }}">
+          {% if wo.status == 'passed' %}通過 (Passed)
+          {% elif wo.status == 'failed' %}不合格 (Failed)
+          {% else %}進行中 (In Progress){% endif %}
+        </span>
+      </div>
+      <div class="meta-item full">
+        <span class="meta-label">SOP 標題與修訂 / SOP &amp; Revision</span>
+        <span class="meta-val">
+          {{ wo.sop_title_zh }}{% if wo.sop_title_en %} / {{ wo.sop_title_en }}{% endif %}
+          {% if wo.machine_model %}（{{ wo.machine_model }}）{% endif %}
+          — v{{ wo.revision }}
+        </span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">操作者 / Operator</span>
+        <span class="meta-val">{{ wo.operator_name or wo.operator_username or '—' }}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">開始時間 / Started At</span>
+        <span class="meta-val">{{ (wo.started_at or '—')[:19].replace('T', ' ') }}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">結束時間 / Finished At</span>
+        <span class="meta-val">{{ (wo.finished_at or '—')[:19].replace('T', ' ') }}</span>
+      </div>
+      {% if wo.note %}
+      <div class="meta-item full">
+        <span class="meta-label">備註 / Note</span>
+        <span class="meta-val">{{ wo.note }}</span>
+      </div>
+      {% endif %}
+    </section>
+
+    <table class="steps-table">
+      <thead>
+        <tr>
+          <th class="col-seq">序</th>
+          <th>步驟標題 / Step</th>
+          <th class="col-time">核對時間 / Checked</th>
+          <th>自檢值 / Self-Check</th>
+          <th>存證照片 / Photos</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for st in wo.steps %}
+        {% set cv_map = {} %}
+        {% for cv in st.check_values %}
+          {% set _ = cv_map.update({cv.check_item_id: cv}) %}
+        {% endfor %}
+        <tr>
+          <td class="col-seq">{{ st.seq }}</td>
+          <td>
+            <div><strong>{{ st.title_zh }}</strong></div>
+            {% if st.title_en %}<div class="title-en">{{ st.title_en }}</div>{% endif %}
+          </td>
+          <td class="col-time">
+            {% if st.checked_at %}{{ st.checked_at[:16].replace('T', ' ') }}{% else %}<span class="muted">未核對</span>{% endif %}
+          </td>
+          <td>
+            {% if st.check_items %}
+            <ul class="ci-list">
+              {% for ci in st.check_items %}
+                {% set cv = cv_map.get(ci.id) %}
+                <li class="ci-item">
+                  <span>{{ ci.label_zh }}{% if ci.label_en %} ({{ ci.label_en }}){% endif %}：</span>
+                  {% if cv %}
+                    {% if ci.type == 'bool' %}
+                      {% if cv.value_text == '1' %}
+                        <span class="ok">OK</span>
+                      {% elif cv.value_text == '0' %}
+                        <span class="ng">NG</span>
+                      {% else %}
+                        <span>{{ cv.value_text or '—' }}</span>
+                      {% endif %}
+                    {% elif ci.type == 'number' %}
+                      <span class="{% if cv.passed == 0 %}ng{% elif cv.passed == 1 %}ok{% endif %}">
+                        {{ cv.value_text }}{% if ci.unit %} {{ ci.unit }}{% endif %}{% if cv.passed == 0 %} (NG){% elif cv.passed == 1 %} (OK){% endif %}
+                      </span>
+                    {% elif ci.type == 'photo' %}
+                      <span>{{ cv.photo_name or cv.value_text or '—' }}</span>
+                    {% else %}
+                      <span>{{ cv.value_text or '—' }}</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if st.photo_names %}
+            <div class="photo-wrap">
+              {% for p in st.photo_names %}
+              <img class="print-thumb" src="/media/{{ p }}" alt="{{ p }}">
+              {% endfor %}
+            </div>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

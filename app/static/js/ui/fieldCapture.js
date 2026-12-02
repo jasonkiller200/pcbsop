@@ -1,4 +1,4 @@
-/** SOP 詳情視圖：M1 現場捕捉（拍照 + 語音 + outbox）+ M2 PC 編輯器（拖曳排序、發佈、翻譯、修訂歷史）。 */
+/** SOP 詳情視圖：M1 現場捕捉（拍照 + 語音 + outbox）+ M2 PC 編輯器（拖曳排序、發佈、翻譯、修訂歷史）+ M4 AI/列印/全模式 i18n。 */
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { outboxAdd, outboxGetAll, syncOutbox, uuid } from "../offlineStore.js";
@@ -11,6 +11,8 @@ import {
   openRevisionReadonly,
   toggleRevisionPanel,
 } from "./revisions.js";
+import { openAiDrawer } from "./aiAssistant.js";
+import { getLang, pickLang, t } from "./i18n.js";
 
 let dictation = null;
 let currentPhoto = null;
@@ -20,6 +22,9 @@ let draggedStepId = null;
 let onReturnToList = null;
 let outboxWired = false;
 let onOutboxSynced = null;
+let engineState = "checking"; // 'checking' | 'online' | 'offline'
+let engineTitle = "";
+let translateAllBusy = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -63,43 +68,65 @@ export function showList() {
   if (onReturnToList) onReturnToList();
 }
 
+function renderEngineBadge() {
+  const badge = $("engine-status-badge");
+  if (!badge) return;
+  if (engineState === "online") {
+    badge.textContent = t("engineOnline");
+    badge.className = "engine-badge online";
+  } else if (engineState === "offline") {
+    badge.textContent = t("engineOffline");
+    badge.className = "engine-badge offline";
+  } else {
+    badge.textContent = t("engineChecking");
+    badge.className = "engine-badge";
+  }
+  badge.title = engineTitle;
+}
+
 function renderSopHeader() {
   if (!currentSop) return;
-  $("sop-detail-title").textContent = currentSop.title_zh;
+  $("sop-detail-title").textContent = pickLang(currentSop, "title");
   const badge = $("sop-detail-badge");
   const rev = Number(currentSop.current_revision || 0);
   if (rev > 0) {
-    badge.textContent = `v${rev}（已發佈）＋ 草稿編輯中`;
+    badge.textContent = t("sopBadgePublished", { rev });
     badge.className = "badge-static badge-published";
   } else {
-    badge.textContent = "草稿（未發佈）";
+    badge.textContent = t("sopBadgeDraft");
     badge.className = "badge-static";
   }
-  const subParts = [currentSop.title_en, currentSop.machine_model].filter(Boolean);
+  const secondaryTitle = getLang() === "en" ? currentSop.title_zh : currentSop.title_en;
+  const subParts = [
+    secondaryTitle && secondaryTitle !== $("sop-detail-title").textContent ? secondaryTitle : null,
+    currentSop.machine_model,
+  ].filter(Boolean);
   $("sop-detail-sub").textContent = subParts.join(" ・ ");
+
+  const transAllBtn = $("translate-all-btn");
+  if (transAllBtn) {
+    transAllBtn.textContent = translateAllBusy ? t("translatingBtn") : t("translateAllBtn");
+  }
 }
 
 async function checkEngineStatus() {
-  const badge = $("engine-status-badge");
-  if (!badge) return;
-  badge.textContent = "檢測翻譯引擎…";
-  badge.className = "engine-badge";
+  engineState = "checking";
+  engineTitle = "";
+  renderEngineBadge();
   try {
     const st = await api("/api/translate/status");
     if (st.ok) {
-      badge.textContent = "🟢 翻譯引擎連線中";
-      badge.className = "engine-badge online";
-      badge.title = `${st.model} @ ${st.url}`;
+      engineState = "online";
+      engineTitle = `${st.model} @ ${st.url}`;
     } else {
-      badge.textContent = "🔴 未連線";
-      badge.className = "engine-badge offline";
-      badge.title = st.detail || st.url || "";
+      engineState = "offline";
+      engineTitle = st.detail || st.url || "";
     }
   } catch (err) {
-    badge.textContent = "🔴 未連線";
-    badge.className = "engine-badge offline";
-    badge.title = err.message || "";
+    engineState = "offline";
+    engineTitle = err.message || "";
   }
+  renderEngineBadge();
 }
 
 function selectStep(stepId) {
@@ -188,9 +215,9 @@ async function applyReorder(fromId, toId) {
         showToast,
       });
     }
-    showToast("步驟順序已更新");
+    showToast(t("reorderSavedToast"));
   } catch (err) {
-    showToast("排序儲存失敗：" + err.message, true);
+    showToast(t("reorderFailedToast", { msg: err.message }), true);
     await openSop(currentSop.id);
   }
 }
@@ -201,8 +228,9 @@ function renderSteps() {
   const steps = state.steps || [];
   $("step-empty").classList.toggle("hidden", steps.length > 0);
   const countLabel = $("step-count-label");
-  if (countLabel) countLabel.textContent = `${steps.length} 步`;
+  if (countLabel) countLabel.textContent = t("stepListCount", { count: steps.length });
 
+  const lang = getLang();
   for (const st of steps) {
     const item = document.createElement("div");
     item.className = "step-item" + (st.id === state.selectedStepId ? " active" : "");
@@ -212,19 +240,21 @@ function renderSteps() {
     const photos = (st.photo_names || [])
       .map((n) => `<img class="step-thumb-sm" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="">`)
       .join("");
-    const enHtml = (st.title_en || "").trim()
-      ? `<span class="step-item-en-text">${escapeHtml(st.title_en)}</span>`
-      : '<span class="badge-warn">未翻譯</span>';
+    const primaryTitle = pickLang(st, "title");
+    const hasEn = Boolean((st.title_en || "").trim());
+    const secondaryHtml = hasEn
+      ? `<span class="step-item-en-text">${escapeHtml(lang === "en" ? st.title_zh : st.title_en)}</span>`
+      : `<span class="badge-warn">${escapeHtml(t("badgeUntranslated"))}</span>`;
 
     item.innerHTML = `
       <div class="step-item-head">
-        <span class="drag-handle" title="拖曳排序">⋮⋮</span>
+        <span class="drag-handle" title="${escapeHtml(t("dragToReorder"))}">⋮⋮</span>
         <span class="step-seq">${st.seq}</span>
         <div class="step-item-titles">
-          <span class="step-item-title">${escapeHtml(st.title_zh)}</span>
-          <div class="step-item-en-row">${enHtml}</div>
+          <span class="step-item-title">${escapeHtml(primaryTitle)}</span>
+          <div class="step-item-en-row">${secondaryHtml}</div>
         </div>
-        <button type="button" class="step-del" data-id="${st.id}" title="刪除此步驟">🗑</button>
+        <button type="button" class="step-del" data-id="${st.id}" title="${escapeHtml(t("deleteStepTitle"))}">🗑</button>
       </div>
       ${photos ? `<div class="step-photos">${photos}</div>` : ""}`;
 
@@ -273,16 +303,16 @@ function renderSteps() {
   list.querySelectorAll(".step-del").forEach((b) =>
     b.addEventListener("click", async (e) => {
       e.stopPropagation();
-      if (!confirm("刪除此步驟？（未被引用的照片一併刪除）")) return;
+      if (!confirm(t("confirmDeleteStep"))) return;
       try {
         await api(`/api/steps/${b.dataset.id}`, { method: "DELETE" });
         if (state.selectedStepId === Number(b.dataset.id)) {
           state.selectedStepId = null;
         }
         await openSop(currentSop.id);
-        showToast("已刪除步驟");
+        showToast(t("stepDeletedToast"));
       } catch (err) {
-        showToast("刪除失敗：" + err.message, true);
+        showToast(t("deleteFailedToast", { msg: err.message }), true);
       }
     })
   );
@@ -293,6 +323,27 @@ function renderSteps() {
     })
   );
 }
+
+// AI 助手（模式 B）
+$("sop-ai-btn").addEventListener("click", () => {
+  if (!currentSop) return;
+  openAiDrawer(currentSop);
+});
+
+// 列印 SOP 工作指示單（模式 B）
+$("print-sop-btn").addEventListener("click", () => {
+  if (!currentSop) return;
+  if (state.viewingRevision) {
+    window.open(`/print/sop/${currentSop.id}?revision=${state.viewingRevision}`, "_blank");
+    return;
+  }
+  const rev = Number(currentSop.current_revision || 0);
+  if (rev <= 0) {
+    showToast(t("printSopUnpublished"), true);
+    return;
+  }
+  window.open(`/print/sop/${currentSop.id}`, "_blank");
+});
 
 // SOP 主檔編輯（標題/機型）
 $("edit-sop-btn").addEventListener("click", () => {
@@ -324,16 +375,16 @@ $("sop-meta-form").addEventListener("submit", async (e) => {
     state.currentSop = updated;
     renderSopHeader();
     $("sop-meta-form").classList.add("hidden");
-    showToast("SOP 主檔已更新");
+    showToast(t("sopMetaUpdatedToast"));
   } catch (err) {
-    showToast("更新失敗：" + err.message, true);
+    showToast(t("updateFailedToast", { msg: err.message }), true);
   }
 });
 
 // 發佈
 $("publish-btn").addEventListener("click", async () => {
   if (!currentSop) return;
-  const note = prompt("請輸入本次修訂說明（可留空）：", "");
+  const note = prompt(t("publishPrompt"), "");
   if (note === null) return; // 使用者取消
   const btn = $("publish-btn");
   const activeStep = (state.steps || []).find((s) => s.id === state.selectedStepId);
@@ -345,9 +396,9 @@ $("publish-btn").addEventListener("click", async () => {
       body: { note },
     });
     await openSop(currentSop.id, { preserveSeq: activeSeq });
-    showToast(`發佈成功：v${res.published_revision}（已自動建立新草稿）`);
+    showToast(t("publishSuccessToast", { rev: res.published_revision }));
   } catch (err) {
-    showToast("發佈失敗：" + err.message, true);
+    showToast(t("publishFailedToast", { msg: err.message }), true);
   } finally {
     btn.disabled = false;
   }
@@ -373,17 +424,22 @@ $("revisions-btn").addEventListener("click", () => {
 $("translate-all-btn").addEventListener("click", async () => {
   if (!currentSop) return;
   const btn = $("translate-all-btn");
+  translateAllBusy = true;
   btn.disabled = true;
-  btn.textContent = "翻譯中…";
+  btn.textContent = t("translatingBtn");
   try {
     const res = await api(`/api/sops/${currentSop.id}/translate-all`, { method: "POST" });
     await openSop(currentSop.id);
-    showToast(`翻譯完成：${res.translated} 成功、${res.failed} 失敗`, res.failed > 0 && res.translated === 0);
+    showToast(
+      t("translateAllDoneToast", { translated: res.translated, failed: res.failed }),
+      res.failed > 0 && res.translated === 0
+    );
   } catch (err) {
-    showToast("全部翻譯失敗：" + err.message, true);
+    showToast(t("translateAllFailedToast", { msg: err.message }), true);
   } finally {
+    translateAllBusy = false;
     btn.disabled = false;
-    btn.textContent = "全部翻譯";
+    btn.textContent = t("translateAllBtn");
   }
 });
 
@@ -395,9 +451,9 @@ function initVoice() {
   const content = $("capture-content");
   dictation = createDictation({
     onState: (on) => {
-      btn.textContent = on ? "⏹ 停止語音" : "🎙 開始語音輸入";
+      btn.textContent = on ? t("voiceStopBtn") : t("voiceStartBtn");
       btn.classList.toggle("voice-active", on);
-      status.textContent = on ? "聆聽中…（再按停止）" : "";
+      status.textContent = on ? t("voiceListening") : "";
       if (!on) interimEl.classList.add("hidden");
     },
     onInterim: (interim, final) => {
@@ -409,7 +465,7 @@ function initVoice() {
       content.value = final;
     },
     onUnsupported: () => {
-      status.textContent = "此瀏覽器不支援語音輸入（請用 Android Chrome）";
+      status.textContent = t("voiceUnsupported");
       btn.disabled = true;
     },
   });
@@ -484,10 +540,10 @@ $("capture-form").addEventListener("submit", async (e) => {
         createdAt: new Date().toISOString(),
       });
       refreshOutboxBar();
-      showToast("離線中：已暫存待上傳佇列");
+      showToast(t("captureOfflineQueuedToast"));
     }
   } catch (err) {
-    showToast("新增步驟失敗：" + err.message, true);
+    showToast(t("addStepFailedToast", { msg: err.message }), true);
     return;
   }
 
@@ -508,7 +564,7 @@ export function refreshOutboxBar() {
     .then((items) => {
       state.outboxCount = items.length;
       $("outbox-bar").classList.toggle("hidden", items.length === 0);
-      $("outbox-count").textContent = `${items.length} 筆待上傳（離線存於本機，重連自動同步）`;
+      $("outbox-count").textContent = t("outboxPending", { count: items.length });
     })
     .catch(() => {});
 }
@@ -517,28 +573,58 @@ export function setOnOutboxSynced(fn) {
   onOutboxSynced = fn;
 }
 
+export async function runOutboxSync() {
+  const before = (await outboxGetAll().catch(() => [])).length;
+  await syncOutbox();
+  refreshOutboxBar();
+  const after = (await outboxGetAll().catch(() => [])).length;
+  if (before > 0 && after < before) {
+    showToast(t("syncDoneToast"));
+  }
+  if (currentSop) await openSop(currentSop.id).catch(() => {});
+  if (onOutboxSynced) await onOutboxSynced();
+}
+
 export function initOutbox() {
   if (outboxWired) {
     refreshOutboxBar();
     return;
   }
   outboxWired = true;
-  const runSync = async () => {
-    await syncOutbox();
-    refreshOutboxBar();
-    if (currentSop) await openSop(currentSop.id);
-    if (onOutboxSynced) await onOutboxSynced();
-  };
-  $("outbox-sync-btn").addEventListener("click", runSync);
-  window.addEventListener("online", async () => {
-    state.online = true;
-    await runSync();
-  });
-  window.addEventListener("offline", () => {
-    state.online = false;
-  });
+  $("outbox-sync-btn").addEventListener("click", () => runOutboxSync());
   refreshOutboxBar();
 }
+
+// 語言切換時即時重繪模式 A/B 介面
+window.addEventListener("langchange", () => {
+  refreshOutboxBar();
+  if (!currentSop) return;
+  const detailView = $("sop-detail-view");
+  if (!detailView || detailView.classList.contains("hidden")) return;
+  renderSopHeader();
+  renderEngineBadge();
+  renderSteps();
+  const active = (state.steps || []).find((s) => s.id === state.selectedStepId) || null;
+  renderStepEditor(active, {
+    onStepUpdated: (updated) => {
+      const idx = (state.steps || []).findIndex((s) => s.id === updated.id);
+      if (idx >= 0) state.steps[idx] = updated;
+      renderSteps();
+    },
+    onOpenLightbox: openLightbox,
+    showToast,
+  });
+  const voiceBtn = $("voice-btn");
+  const voiceStatus = $("voice-status");
+  if (voiceBtn) {
+    const isListening = voiceBtn.classList.contains("voice-active");
+    voiceBtn.textContent = isListening ? t("voiceStopBtn") : t("voiceStartBtn");
+    if (voiceStatus) {
+      if (voiceBtn.disabled) voiceStatus.textContent = t("voiceUnsupported");
+      else if (isListening) voiceStatus.textContent = t("voiceListening");
+    }
+  }
+});
 
 // 燈箱關閉 / 返回
 $("lightbox-close").addEventListener("click", () => $("lightbox").classList.add("hidden"));

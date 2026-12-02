@@ -1,5 +1,10 @@
-/** SOP 清單（M1）。 */
+/** SOP 清單（M1 + M4 全模式 i18n）。 */
 import { api } from "../api.js";
+import { pickLang, t } from "./i18n.js";
+
+let lastSops = [];
+let lastOnOpen = null;
+let wiredLang = false;
 
 export function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -8,28 +13,44 @@ export function escapeHtml(s) {
 }
 
 export function renderSopList(sops, onOpen) {
+  lastSops = sops || [];
+  if (onOpen) lastOnOpen = onOpen;
+  if (!wiredLang && typeof window !== "undefined") {
+    wiredLang = true;
+    window.addEventListener("langchange", () => {
+      const view = document.getElementById("sop-list-view");
+      if (view && !view.classList.contains("hidden") && lastOnOpen) {
+        renderSopList(lastSops, lastOnOpen);
+      }
+    });
+  }
+
   const el = document.getElementById("sop-list");
+  if (!el) return;
   el.innerHTML = "";
-  if (!sops.length) {
-    el.innerHTML = '<p class="empty-tip">還沒有 SOP。按「＋ 新建 SOP」開始。</p>';
+  if (!lastSops.length) {
+    el.innerHTML = `<p class="empty-tip">${escapeHtml(t("emptySopList"))}</p>`;
     return;
   }
-  for (const s of sops) {
+  for (const s of lastSops) {
     const card = document.createElement("div");
     card.className = "sop-card";
     const sub = [
       s.machine_model ? escapeHtml(s.machine_model) : null,
-      `${s.step_count || 0} 個步驟`,
+      escapeHtml(t("sopStepsCount", { count: s.step_count || 0 })),
       (s.updated_at || "").slice(0, 16).replace("T", " "),
     ].filter(Boolean).join(" ・ ");
     const badgeText = s.status === "published" && s.current_revision
-      ? `v${s.current_revision} 已發佈`
-      : "草稿";
+      ? t("sopStatusPublished", { rev: s.current_revision })
+      : t("sopStatusDraft");
+    const displayTitle = pickLang(s, "title");
     card.innerHTML = `
-      <div class="sop-card-title">${escapeHtml(s.title_zh)}</div>
+      <div class="sop-card-title">${escapeHtml(displayTitle)}</div>
       <div class="sop-card-sub muted">${sub}</div>
-      <span class="badge">${badgeText}</span>`;
-    card.addEventListener("click", () => onOpen(s.id));
+      <span class="badge">${escapeHtml(badgeText)}</span>`;
+    card.addEventListener("click", () => {
+      if (lastOnOpen) lastOnOpen(s.id);
+    });
     el.appendChild(card);
   }
 }

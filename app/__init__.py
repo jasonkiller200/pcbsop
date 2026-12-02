@@ -12,6 +12,8 @@ from .controllers.sop_controller import bp as sops_bp
 from .controllers.translate_controller import bp as translate_bp
 from .controllers.user_controller import bp as users_bp
 from .controllers.workorder_controller import bp as workorders_bp
+from .controllers.ai_controller import bp as ai_bp
+from .controllers.backup_controller import bp as backup_bp
 
 
 def _load_or_create_secret_key() -> str:
@@ -45,4 +47,6 @@ def create_app() -> Flask:
     app.register_blueprint(translate_bp)
     app.register_blueprint(users_bp)
     app.register_blueprint(workorders_bp)
+    app.register_blueprint(ai_bp)
+    app.register_blueprint(backup_bp)
     return app

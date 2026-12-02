@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SOP 工作指示單 — {{ detail.sop.title_zh }} v{{ detail.revision }}</title>
+  <style>
+    @page { size: A4; margin: 12mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, "Microsoft JhengHei", sans-serif;
+      color: #111827;
+      background: #f3f4f6;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .print-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 20px;
+      background: #ffffff;
+      border-bottom: 1px solid #d1d5db;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .print-toolbar-actions { display: flex; gap: 8px; }
+    .btn {
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid #d1d5db;
+      background: #ffffff;
+      color: #111827;
+    }
+    .btn-primary { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+    .sheet {
+      max-width: 210mm;
+      margin: 16px auto;
+      background: #ffffff;
+      padding: 18px 22px;
+      border: 1px solid #d1d5db;
+    }
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 2px solid #111827;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+    .doc-header h1 { font-size: 20px; }
+    .doc-sub { font-size: 12px; color: #4b5563; }
+    .rev-badge { font-size: 16px; font-weight: 700; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px 14px;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      background: #f9fafb;
+    }
+    .meta-item { display: flex; flex-direction: column; }
+    .meta-item.span2 { grid-column: span 2; }
+    .meta-item.full { grid-column: 1 / -1; }
+    .meta-label { font-size: 11px; color: #6b7280; font-weight: 600; }
+    .meta-val { font-size: 13px; font-weight: 600; }
+    table.sop-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    table.sop-table th,
+    table.sop-table td {
+      border: 1px solid #9ca3af;
+      padding: 7px 8px;
+      vertical-align: top;
+      text-align: left;
+    }
+    table.sop-table th {
+      background: #f3f4f6;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    table.sop-table > tbody > tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .col-seq { width: 32px; text-align: center !important; font-weight: 700; }
+    .col-spec { width: 155px; }
+    .step-title-zh { font-size: 13px; font-weight: 700; }
+    .step-title-en { font-size: 12px; color: #374151; margin-bottom: 4px; }
+    .step-content { white-space: pre-wrap; margin-top: 3px; }
+    .step-content-en { white-space: pre-wrap; color: #374151; margin-top: 3px; font-size: 11.5px; }
+    .step-warn {
+      margin-top: 6px;
+      padding: 5px 8px;
+      border: 1px solid #f59e0b;
+      background: #fffbeb;
+      color: #92400e;
+      border-radius: 4px;
+      white-space: pre-wrap;
+    }
+    .spec-line { margin-bottom: 4px; }
+    .spec-label { color: #6b7280; font-weight: 600; }
+    .photo-wrap { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .print-thumb {
+      max-height: 75px;
+      max-width: 100px;
+      object-fit: cover;
+      border: 1px solid #d1d5db;
+      border-radius: 3px;
+    }
+    table.ci-subtable {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 7px;
+      font-size: 11px;
+    }
+    table.ci-subtable th,
+    table.ci-subtable td {
+      border: 1px solid #d1d5db;
+      padding: 3px 5px;
+    }
+    table.ci-subtable th { background: #f9fafb; }
+    .muted { color: #6b7280; }
+    @media print {
+      body { background: #ffffff; }
+      .print-toolbar { display: none !important; }
+      .sheet { max-width: none; margin: 0; padding: 0; border: none; }
+      table.sop-table thead { display: table-header-group; }
+      table.sop-table > tbody > tr { break-inside: avoid; page-break-inside: avoid; }
+      .print-thumb { max-height: 65px; max-width: 90px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <span>SOP 工作指示單 — {{ detail.sop.title_zh }} v{{ detail.revision }}</span>
+    <div class="print-toolbar-actions">
+      <button type="button" class="btn btn-primary" onclick="window.print()">列印 / Print</button>
+      <button type="button" class="btn" onclick="window.close()">關閉 / Close</button>
+    </div>
+  </div>
+
+  <main class="sheet">
+    <div class="doc-header">
+      <div>
+        <h1>SOP 工作指示單</h1>
+        <div class="doc-sub">Standard Operating Procedure Work Instruction</div>
+      </div>
+      <div class="rev-badge">v{{ detail.revision }}</div>
+    </div>
+
+    <section class="meta-grid">
+      <div class="meta-item span2">
+        <span class="meta-label">SOP 標題 / Title</span>
+        <span class="meta-val">
+          {{ detail.sop.title_zh }}{% if detail.sop.title_en %} / {{ detail.sop.title_en }}{% endif %}
+        </span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">機型 / Machine Model</span>
+        <span class="meta-val">{{ detail.sop.machine_model or '—' }}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">修訂號 / Revision</span>
+        <span class="meta-val">v{{ detail.revision }}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">發佈時間 / Published At</span>
+        <span class="meta-val">{{ (detail.created_at or '—')[:19].replace('T', ' ') }}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">步驟總數 / Total Steps</span>
+        <span class="meta-val">{{ detail.steps | length }}</span>
+      </div>
+      {% if detail.note %}
+      <div class="meta-item full">
+        <span class="meta-label">修訂說明 / Revision Note</span>
+        <span class="meta-val">{{ detail.note }}</span>
+      </div>
+      {% endif %}
+    </section>
+
+    <table class="sop-table">
+      <thead>
+        <tr>
+          <th class="col-seq">序</th>
+          <th>步驟內容與自檢項目 / Step Instructions &amp; Self-Check</th>
+          <th class="col-spec">工具 / 規格 / 時間</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for st in detail.steps %}
+        <tr>
+          <td class="col-seq">{{ st.seq }}</td>
+          <td>
+            <div class="step-title-zh">{{ st.title_zh }}</div>
+            {% if st.title_en %}<div class="step-title-en">{{ st.title_en }}</div>{% endif %}
+            {% if st.content_zh %}<div class="step-content">{{ st.content_zh }}</div>{% endif %}
+            {% if st.content_en %}<div class="step-content-en">{{ st.content_en }}</div>{% endif %}
+
+            {% if st.warnings_zh or st.warnings_en %}
+            <div class="step-warn">
+              <strong>⚠ 注意事項 / Warning：</strong>
+              {% if st.warnings_zh %}<div>{{ st.warnings_zh }}</div>{% endif %}
+              {% if st.warnings_en %}<div>{{ st.warnings_en }}</div>{% endif %}
+            </div>
+            {% endif %}
+
+            {% if st.photo_names %}
+            <div class="photo-wrap">
+              {% for p in st.photo_names %}
+              <img class="print-thumb" src="/media/{{ p }}" alt="{{ p }}">
+              {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if st.check_items %}
+            <table class="ci-subtable">
+              <thead>
+                <tr>
+                  <th>自檢項目 / Check Item</th>
+                  <th>類型 / Type</th>
+                  <th>單位 / Unit</th>
+                  <th>容差 / Tolerance</th>
+                  <th>必填</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for ci in st.check_items %}
+                <tr>
+                  <td>{{ ci.label_zh }}{% if ci.label_en %} / {{ ci.label_en }}{% endif %}</td>
+                  <td>{{ ci.type }}</td>
+                  <td>{{ ci.unit or '—' }}</td>
+                  <td>
+                    {% if ci.min_value is not none or ci.max_value is not none %}
+                      {{ ci.min_value if ci.min_value is not none else '' }} ~ {{ ci.max_value if ci.max_value is not none else '' }}
+                    {% else %}—{% endif %}
+                  </td>
+                  <td>{{ '是' if ci.required else '否' }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            {% endif %}
+          </td>
+          <td class="col-spec">
+            <div class="spec-line"><span class="spec-label">工具 / Tool：</span>{{ st.tool or '—' }}</div>
+            <div class="spec-line"><span class="spec-label">規格 / Spec：</span>{{ st.spec or '—' }}</div>
+            <div class="spec-line">
+              <span class="spec-label">預估時間 / Est.：</span>
+              {% if st.duration_min is not none %}{{ st.duration_min }} min{% else %}—{% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

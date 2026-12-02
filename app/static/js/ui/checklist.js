@@ -4,6 +4,7 @@ import { state } from "../state.js";
 import { outboxAdd, uuid } from "../offlineStore.js";
 import { escapeHtml } from "./sopList.js";
 import { openLightbox, refreshOutboxBar, showToast } from "./fieldCapture.js";
+import { openAiDrawer } from "./aiAssistant.js";
 import { pickLang, t } from "./i18n.js";
 
 const viewEl = () => document.getElementById("checklist-view");
@@ -608,7 +609,10 @@ function renderExecView() {
         <h2>#${activeWo.id} ${escapeHtml(sopTitle)} <span class="muted">v${activeWo.revision}</span></h2>
         <div class="exec-meta-sub">${activeWo.unit_serial ? `${escapeHtml(t("unitSerial"))}: ${escapeHtml(activeWo.unit_serial)} ・ ` : ""}${escapeHtml(activeWo.operator_name || "")}</div>
       </div>
-      <button type="button" id="exec-detail-btn" class="btn-ghost">${escapeHtml(t("detailBtn"))}</button>
+      <div class="detail-head-actions">
+        <button type="button" id="exec-ai-btn" class="btn-ai">🤖 ${escapeHtml(t("aiAssistant"))}</button>
+        <button type="button" id="exec-detail-btn" class="btn-ghost">${escapeHtml(t("detailBtn"))}</button>
+      </div>
     </div>
 
     <div class="exec-progress-box">
@@ -630,6 +634,15 @@ function renderExecView() {
     activeWo = null;
     await loadListData().catch(() => {});
     renderListView();
+  });
+  el.querySelector("#exec-ai-btn").addEventListener("click", () => {
+    if (!activeWo) return;
+    openAiDrawer({
+      id: activeWo.sop_id,
+      title_zh: activeWo.sop_title_zh,
+      title_en: activeWo.sop_title_en,
+      machine_model: activeWo.machine_model,
+    });
   });
   el.querySelector("#exec-detail-btn").addEventListener("click", () => {
     mode = "detail";
@@ -986,6 +999,8 @@ function renderDetailView() {
     <div class="detail-head">
       <button type="button" id="detail-back-btn" class="btn-ghost">${escapeHtml(t("backToList"))}</button>
       <div class="detail-head-actions">
+        <button type="button" id="detail-ai-btn" class="btn-ai">🤖 ${escapeHtml(t("aiAssistant"))}</button>
+        <button type="button" id="print-wo-btn" class="btn-ghost">${escapeHtml(t("printWorkOrder"))}</button>
         ${canContinue ? `<button type="button" id="detail-continue-btn" class="btn-primary">${escapeHtml(t("continueBtn"))}</button>` : ""}
         <a id="download-csv-btn" class="btn-csv" href="/api/work-orders/${activeWo.id}/export.csv" download="workorder_${activeWo.id}.csv">${escapeHtml(t("downloadCsv"))}</a>
       </div>
@@ -1035,6 +1050,21 @@ function renderDetailView() {
     activeWo = null;
     await loadListData().catch(() => {});
     renderListView();
+  });
+
+  el.querySelector("#detail-ai-btn").addEventListener("click", () => {
+    if (!activeWo) return;
+    openAiDrawer({
+      id: activeWo.sop_id,
+      title_zh: activeWo.sop_title_zh,
+      title_en: activeWo.sop_title_en,
+      machine_model: activeWo.machine_model,
+    });
+  });
+
+  el.querySelector("#print-wo-btn").addEventListener("click", () => {
+    if (!activeWo) return;
+    window.open(`/print/workorder/${activeWo.id}`, "_blank");
   });
 
   const contBtn = el.querySelector("#detail-continue-btn");

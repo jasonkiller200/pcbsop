@@ -1,20 +1,24 @@
-/** 主程式入口：登入態判斷 + 模式路由（M1/M2 SOP 管理、M3 模式 C 裝配執行 + 雙語切換）。 */
+/** 主程式入口：登入態判斷 + 模式路由（M1/M2 SOP 管理、M3 模式 C 裝配執行、M4 AI/備份/全模式 i18n/PWA）。 */
 import { api } from "./api.js";
 import { state } from "./state.js";
+import { initPwa } from "./pwa.js";
 import { loadSops } from "./ui/sopList.js";
 import {
   initOutbox,
   openSop,
+  runOutboxSync,
   setOnOutboxSynced,
   setOnReturnToList,
   showList,
+  showToast,
 } from "./ui/fieldCapture.js";
 import {
   enterChecklist,
   refreshChecklistView,
   resetChecklistState,
 } from "./ui/checklist.js";
-import { getLang, initLang, setLang, t } from "./ui/i18n.js";
+import { closeAiDrawer } from "./ui/aiAssistant.js";
+import { applyI18nToDom, getLang, initLang, setLang, t } from "./ui/i18n.js";
 
 const loginView = document.getElementById("login-view");
 const appView = document.getElementById("app-view");
@@ -27,28 +31,46 @@ const navSopBtn = document.getElementById("nav-sop-btn");
 const navChecklistBtn = document.getElementById("nav-checklist-btn");
 const langSwitcher = document.getElementById("lang-switcher");
 const checklistView = document.getElementById("checklist-view");
-
-const DEFAULT_TITLE = "PCB 鑽孔機裝配 SOP 系統";
+const backupWrap = document.getElementById("backup-wrap");
+const backupBtn = document.getElementById("backup-btn");
+const backupLastTime = document.getElementById("backup-last-time");
 
 let adminWired = false;
 let currentMode = "sop"; // 'sop' | 'checklist'
+let lastBackupMtime = null;
+let backupBusy = false;
+
+function renderBackupStatus() {
+  if (!backupLastTime) return;
+  if (backupBtn) {
+    backupBtn.textContent = backupBusy ? t("backupRunning") : t("backupBtn");
+  }
+  backupLastTime.textContent = lastBackupMtime
+    ? t("backupLastTime", { time: lastBackupMtime })
+    : t("backupNone");
+}
+
+async function loadBackupInfo() {
+  if (!state.me || state.me.role !== "admin") return;
+  try {
+    const list = await api("/api/backup");
+    lastBackupMtime = Array.isArray(list) && list.length > 0
+      ? (list[0].mtime || list[0].created_at || null)
+      : null;
+  } catch {
+    // 離線或錯誤時維持現有顯示
+  }
+  renderBackupStatus();
+}
 
 function syncLangButtons() {
   const lang = getLang();
   langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.lang === lang);
   });
-  if (currentMode === "checklist") {
-    topbarTitle.textContent = t("modeTitle");
-    logoutBtn.textContent = t("logout");
-    navSopBtn.textContent = t("navSop");
-    navChecklistBtn.textContent = t("navChecklist");
-  } else {
-    topbarTitle.textContent = DEFAULT_TITLE;
-    logoutBtn.textContent = "登出";
-    navSopBtn.textContent = "SOP 管理";
-    navChecklistBtn.textContent = "裝配執行";
-  }
+  applyI18nToDom();
+  topbarTitle.textContent = currentMode === "checklist" ? t("modeTitle") : t("appTitle");
+  renderBackupStatus();
 }
 
 langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
@@ -58,20 +80,43 @@ langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
 });
 window.addEventListener("langchange", syncLangButtons);
 
+backupBtn.addEventListener("click", async () => {
+  if (backupBusy || !state.me || state.me.role !== "admin") return;
+  backupBusy = true;
+  backupBtn.disabled = true;
+  renderBackupStatus();
+  try {
+    const res = await api("/api/backup", { method: "POST" });
+    lastBackupMtime = res.mtime || res.created_at || lastBackupMtime;
+    showToast(t("backupSuccessToast", { filename: res.filename || "" }));
+  } catch (err) {
+    showToast(t("backupFailedToast", { msg: err.message }), true);
+  } finally {
+    backupBusy = false;
+    backupBtn.disabled = false;
+    renderBackupStatus();
+  }
+});
+
 function showLogin() {
+  closeAiDrawer();
   loginView.classList.remove("hidden");
   appView.classList.add("hidden");
+  backupWrap.classList.add("hidden");
   state.me = null;
+  lastBackupMtime = null;
   resetChecklistState();
+  applyI18nToDom();
 }
 
 async function switchToChecklist() {
+  closeAiDrawer();
   currentMode = "checklist";
   document.getElementById("role-gate").classList.add("hidden");
   document.getElementById("sop-list-view").classList.add("hidden");
   document.getElementById("sop-detail-view").classList.add("hidden");
   checklistView.classList.remove("hidden");
-  langSwitcher.classList.remove("hidden");
+  backupWrap.classList.add("hidden");
   navSopBtn.classList.remove("active");
   navChecklistBtn.classList.add("active");
   syncLangButtons();
@@ -79,9 +124,13 @@ async function switchToChecklist() {
 }
 
 async function switchToSopManager() {
+  closeAiDrawer();
   currentMode = "sop";
   checklistView.classList.add("hidden");
-  langSwitcher.classList.add("hidden");
+  if (state.me && state.me.role === "admin") {
+    backupWrap.classList.remove("hidden");
+    loadBackupInfo();
+  }
   navSopBtn.classList.add("active");
   navChecklistBtn.classList.remove("active");
   syncLangButtons();
@@ -102,18 +151,20 @@ async function showApp(me) {
     // operator 登入 → 直接進入模式 C（裝配執行）
     navSopBtn.classList.add("hidden");
     navChecklistBtn.classList.add("hidden");
+    backupWrap.classList.add("hidden");
     await switchToChecklist();
     return;
   }
 
-  // admin → 頂欄提供 SOP 管理 + 裝配執行切換入口
+  // admin → 頂欄提供 SOP 管理 + 裝配執行切換入口與備份按鈕
   navSopBtn.classList.remove("hidden");
   navChecklistBtn.classList.remove("hidden");
   await switchToSopManager();
 }
 
 async function enterAdminSop() {
-  const open = (id) => openSop(id).catch((e) => alert("無法開啟 SOP：" + e.message));
+  const open = (id) =>
+    openSop(id).catch((e) => showToast(t("openSopFailed", { msg: e.message }), true));
   if (!adminWired) {
     adminWired = true;
     setOnReturnToList(() => {
@@ -121,7 +172,7 @@ async function enterAdminSop() {
     });
     wireSopForm(open);
   }
-  await loadSops(open).catch((e) => alert("載入 SOP 清單失敗：" + e.message));
+  await loadSops(open).catch((e) => showToast(t("loadSopListFailed", { msg: e.message }), true));
   showList();
 }
 
@@ -156,7 +207,7 @@ function wireSopForm(open) {
       form.classList.add("hidden");
       open(created.id);
     } catch (err) {
-      alert("建立失敗：" + err.message);
+      showToast(t("createSopFailed", { msg: err.message }), true);
     }
   });
 }
@@ -171,7 +222,7 @@ loginForm.addEventListener("submit", async (e) => {
     loginForm.reset();
     await showApp(me);
   } catch (err) {
-    loginError.textContent = err.message || "登入失敗";
+    loginError.textContent = err.message || t("loginFailed");
     loginError.classList.remove("hidden");
   }
 });
@@ -183,7 +234,12 @@ logoutBtn.addEventListener("click", async () => {
   showLogin();
 });
 
-// 開頁時恢復登入態
+// 初始化 PWA（SW 註冊、離線狀態 badge、重連自動同步 outbox）
+initPwa({
+  onReconnect: () => runOutboxSync(),
+});
+
+// 開頁時恢復登入態（v1 不做離線登入）
 api("/api/me")
   .then(showApp)
   .catch(() => showLogin());
