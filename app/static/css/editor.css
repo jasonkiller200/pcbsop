@@ -1,0 +1,564 @@
+/* M2 SOP PC 編輯器（雙欄布局 + 雙語分頁 + 自檢項目表 + 修訂歷史） */
+
+#sop-detail-view.view {
+  max-width: 1280px;
+}
+
+/* SOP 詳情頂欄 */
+.sop-header {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sop-header-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sop-title-block {
+  flex: 1;
+  min-width: 200px;
+}
+.sop-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sop-title-row h2 {
+  font-size: 18px;
+  line-height: 1.3;
+}
+.sop-sub-line {
+  font-size: 13px;
+  margin-top: 2px;
+}
+.sop-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 狀態與翻譯引擎 badge */
+.badge-published {
+  background: #dcfce7;
+  color: #166534;
+}
+.badge-warn {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  white-space: nowrap;
+}
+.badge-ok {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  white-space: nowrap;
+}
+.badge-pending {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #991b1b;
+  white-space: nowrap;
+}
+.engine-badge {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.engine-badge.online {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+.engine-badge.offline {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+/* SOP 主檔行內編輯表單 */
+.sop-meta-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.sop-meta-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sop-meta-form input {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.sop-meta-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* 修訂歷史面板 */
+.revision-panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.revision-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.revision-panel-head h3 { font-size: 14px; }
+.revision-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.revision-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+.revision-row:hover {
+  border-color: var(--accent);
+  background: #eff6ff;
+}
+.revision-tag {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--accent);
+  min-width: 36px;
+}
+.revision-note { flex: 1; font-size: 13px; min-width: 140px; }
+.revision-meta { font-size: 12px; color: var(--muted); }
+
+/* PC 雙欄布局（≥900px 雙欄，手機上下堆疊） */
+.editor-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 900px) {
+  .editor-layout {
+    grid-template-columns: 360px minmax(0, 1fr);
+  }
+}
+
+.editor-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sidebar-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0 2px;
+}
+
+/* 步驟清單項目升級（點選 + 拖曳排序） */
+.editor-sidebar .step-list {
+  margin-bottom: 4px;
+}
+.step-item {
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, opacity 0.12s;
+}
+.step-item:hover {
+  border-color: #93c5fd;
+}
+.step-item.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+  background: #f8fbff;
+}
+.step-item.dragging {
+  opacity: 0.45;
+}
+.step-item.drag-over {
+  border-color: var(--accent);
+  border-style: dashed;
+  background: #eff6ff;
+}
+.drag-handle {
+  color: var(--muted);
+  cursor: grab;
+  font-size: 14px;
+  user-select: none;
+  padding: 0 2px;
+}
+.step-item-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.step-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step-item-en-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.step-item-en-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step-thumb-sm {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+/* 右側步驟編輯器 */
+.editor-main {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+}
+.editor-empty {
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.editor-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.editor-step-head h3 {
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.lang-tabs {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.lang-tab {
+  padding: 3px 10px;
+  font-size: 12px;
+  border: none;
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+}
+.lang-tab.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.editor-input,
+.editor-textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  background: var(--card);
+  color: var(--text);
+}
+.editor-textarea {
+  resize: vertical;
+  min-height: 76px;
+}
+.editor-input:focus,
+.editor-textarea:focus {
+  outline: 2px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.field-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+@media (min-width: 600px) {
+  .field-grid-3 {
+    grid-template-columns: 1fr 1fr 140px;
+  }
+}
+
+.editor-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+}
+.btn-accent-soft {
+  padding: 8px 14px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.btn-accent-soft:hover:not(:disabled) {
+  background: #dbeafe;
+}
+.btn-accent-soft:disabled,
+.btn-primary:disabled,
+.btn-ghost:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.translate-status-msg {
+  font-size: 13px;
+  color: var(--muted);
+}
+.translate-status-msg.err {
+  color: var(--danger);
+}
+
+/* 自檢項目區 */
+.check-items-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.check-items-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.check-items-head h4 { font-size: 14px; }
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.check-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 640px;
+}
+.check-table th,
+.check-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 5px;
+  text-align: left;
+  vertical-align: middle;
+}
+.check-table th {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.check-table input[type="text"],
+.check-table input[type="number"],
+.check-table select {
+  width: 100%;
+  padding: 6px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--card);
+}
+.check-table .col-num { width: 74px; }
+.check-table .col-unit { width: 72px; }
+.check-table .col-type { width: 112px; }
+.check-table .col-req { width: 44px; text-align: center; }
+.check-table .col-del { width: 34px; text-align: center; }
+.row-del-btn {
+  border: none;
+  background: none;
+  color: var(--danger);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 4px 6px;
+}
+.check-items-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+/* 唯讀修訂檢視 */
+.revision-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+.revision-banner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.revision-banner-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e40af;
+}
+.revision-banner-sub {
+  font-size: 12px;
+  color: #3b82f6;
+}
+.ro-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ro-step-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ro-step-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ro-step-head h3 { font-size: 15px; }
+.ro-bilingual {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.ro-box {
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.ro-box-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.ro-warn {
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+.ro-meta-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.ro-chip {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  background: #1f2937;
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  z-index: 200;
+  max-width: 360px;
+}
+.toast.error {
+  background: #b91c1c;
+}

@@ -1,0 +1,444 @@
+"""M2 測試：SOP 編輯、排序、自檢項目、修訂發佈、歷史檢視與 vLLM 翻譯管線。"""
+import io
+import json
+
+import pytest
+
+import config
+from app import create_app
+from app.controllers import translate_controller as tc
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setattr(config, "MEDIA_DIR", str(tmp_path / "media"))
+    monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setattr(config, "SECRET_FILE", str(tmp_path / ".secret"))
+    monkeypatch.setattr(config, "DEFAULT_ADMIN_PASSWORD", "testpass123")
+    app = create_app()
+    app.config["TESTING"] = True
+    with app.test_client() as c:
+        yield c
+
+
+def _login(c):
+    r = c.post("/api/login", json={"username": "ralf", "password": "testpass123"})
+    assert r.status_code == 200
+
+
+def _create_sop_with_steps(c, titles=("步驟一", "步驟二")):
+    sop = c.post("/api/sops", json={"title_zh": "主軸裝配", "machine_model": "PD-200"}).get_json()
+    steps = []
+    for idx, t in enumerate(titles, 1):
+        r = c.post(
+            f"/api/sops/{sop['id']}/steps",
+            data={"title": t, "content": f"說明 {idx}", "client_uuid": f"u-{sop['id']}-{idx}"},
+            content_type="multipart/form-data",
+        )
+        assert r.status_code == 201
+        steps.append(r.get_json())
+    return sop, steps
+
+
+def test_update_sop_metadata(client):
+    _login(client)
+    sop = client.post("/api/sops", json={"title_zh": "舊標題", "machine_model": "PD-100"}).get_json()
+
+    r = client.put(
+        f"/api/sops/{sop['id']}",
+        json={"title_zh": "新標題", "title_en": "Spindle Assembly", "machine_model": "PD-300"},
+    )
+    assert r.status_code == 200
+    updated = r.get_json()
+    assert updated["title_zh"] == "新標題"
+    assert updated["title_en"] == "Spindle Assembly"
+    assert updated["machine_model"] == "PD-300"
+
+    # 未提供任何欄位 → 400
+    assert client.put(f"/api/sops/{sop['id']}", json={}).status_code == 400
+    # 不存在的 SOP → 404
+    assert client.put("/api/sops/9999", json={"title_zh": "X"}).status_code == 404
+
+
+def test_update_step_all_fields(client):
+    _login(client)
+    _, steps = _create_sop_with_steps(client, ("安裝軸承",))
+    sid = steps[0]["id"]
+
+    payload = {
+        "title_zh": "安裝主軸軸承",
+        "title_en": "Install Spindle Bearing",
+        "content_zh": "清潔軸座後壓入軸承",
+        "content_en": "Clean seat and press bearing",
+        "warnings_zh": "禁止鐵鎚直接敲擊",
+        "warnings_en": "Do not strike directly with hammer",
+        "tool": "油壓壓床 / Hydraulic press",
+        "spec": "孔徑 25.00mm ±0.01",
+        "duration_min": 15,
+    }
+    r = client.put(f"/api/steps/{sid}", json=payload)
+    assert r.status_code == 200
+    st = r.get_json()
+    for k, v in payload.items():
+        assert st[k] == v
+
+    # 清除預估時間
+    r2 = client.put(f"/api/steps/{sid}", json={"duration_min": None})
+    assert r2.status_code == 200
+    assert r2.get_json()["duration_min"] is None
+
+    # 非法負數 duration_min → 400
+    assert client.put(f"/api/steps/{sid}", json={"duration_min": -3}).status_code == 400
+
+
+def test_reorder_steps_valid_and_invalid(client):
+    _login(client)
+    sop, steps = _create_sop_with_steps(client, ("A", "B", "C"))
+    ids = [s["id"] for s in steps]
+
+    # 正常重排：C, A, B
+    new_order = [ids[2], ids[0], ids[1]]
+    r = client.put(f"/api/sops/{sop['id']}/steps/order", json={"order": new_order})
+    assert r.status_code == 200
+    assert r.get_json() == {"ok": True}
+
+    fetched = client.get(f"/api/sops/{sop['id']}").get_json()["steps"]
+    assert [s["id"] for s in fetched] == new_order
+    assert [s["seq"] for s in fetched] == [1, 2, 3]
+
+    # 少一個 id → 400
+    assert client.put(f"/api/sops/{sop['id']}/steps/order", json={"order": ids[:2]}).status_code == 400
+    # 多出不存在 id → 400
+    assert client.put(f"/api/sops/{sop['id']}/steps/order", json={"order": ids + [9999]}).status_code == 400
+    # 重複 id → 400
+    assert client.put(
+        f"/api/sops/{sop['id']}/steps/order", json={"order": [ids[0], ids[0], ids[1]]}
+    ).status_code == 400
+
+
+def test_replace_check_items_and_invalid_type(client):
+    _login(client)
+    _, steps = _create_sop_with_steps(client, ("量測孔徑",))
+    sid = steps[0]["id"]
+
+    r = client.put(
+        f"/api/steps/{sid}/check-items",
+        json={
+            "items": [
+                {"label_zh": "外觀檢查", "type": "bool", "required": True},
+                {
+                    "label_zh": "孔徑",
+                    "label_en": "Hole diameter",
+                    "type": "number",
+                    "unit": "mm",
+                    "min_value": 0.78,
+                    "max_value": 0.82,
+                    "required": True,
+                },
+                {"label_zh": "序號記錄", "type": "text", "required": False},
+                {"label_zh": "完成照", "type": "photo"},
+            ]
+        },
+    )
+    assert r.status_code == 200
+    items = r.get_json()["items"]
+    assert len(items) == 4
+    assert [it["seq"] for it in items] == [1, 2, 3, 4]
+    assert items[1]["min_value"] == pytest.approx(0.78)
+    assert items[1]["max_value"] == pytest.approx(0.82)
+    assert items[2]["required"] == 0
+    assert items[3]["required"] == 1
+
+    # 整批取代（刪舊建新、seq 重排 1..2）
+    r2 = client.put(
+        f"/api/steps/{sid}/check-items",
+        json={
+            "items": [
+                {"label_zh": "扭力值", "type": "number", "unit": "N·m", "min_value": 10},
+                {"label_zh": "確認鎖附", "type": "bool"},
+            ]
+        },
+    )
+    assert r2.status_code == 200
+    items2 = r2.get_json()["items"]
+    assert len(items2) == 2
+    assert [it["seq"] for it in items2] == [1, 2]
+    assert [it["label_zh"] for it in items2] == ["扭力值", "確認鎖附"]
+
+    # 非法 type → 400
+    bad = client.put(
+        f"/api/steps/{sid}/check-items",
+        json={"items": [{"label_zh": "非法項", "type": "dropdown"}]},
+    )
+    assert bad.status_code == 400
+
+
+def test_publish_empty_draft_returns_400(client):
+    _login(client)
+    sop = client.post("/api/sops", json={"title_zh": "空 SOP"}).get_json()
+    r = client.post(f"/api/sops/{sop['id']}/publish", json={"note": "v1"})
+    assert r.status_code == 400
+    assert "空草稿" in r.get_json()["error"]
+
+
+def test_publish_twice_and_revisions_readonly(client, tmp_path):
+    _login(client)
+    sop = client.post("/api/sops", json={"title_zh": "鑽孔機裝配", "machine_model": "PD-200"}).get_json()
+    # 新增含照片步驟
+    st1 = client.post(
+        f"/api/sops/{sop['id']}/steps",
+        data={
+            "title": "第一步",
+            "content": "初始內容",
+            "client_uuid": "pub-u1",
+            "photo": (io.BytesIO(b"fakeimg"), "p1.jpg"),
+        },
+        content_type="multipart/form-data",
+    ).get_json()
+    client.put(
+        f"/api/steps/{st1['id']}/check-items",
+        json={"items": [{"label_zh": "檢查水平", "label_en": "Check level", "type": "bool"}]},
+    )
+
+    # 第一次發佈 → v1
+    r1 = client.post(f"/api/sops/{sop['id']}/publish", json={"note": "初版發佈"})
+    assert r1.status_code == 200
+    p1 = r1.get_json()
+    assert p1["published_revision"] == 1
+    assert p1["sop"]["current_revision"] == 1
+    assert p1["sop"]["status"] == "published"
+    assert p1["sop"]["draft_revision_id"] != sop["draft_revision_id"]
+
+    # 新草稿已複製步驟與自檢項目（不同 step id，但內容一致）
+    draft_after_v1 = client.get(f"/api/sops/{sop['id']}").get_json()
+    assert len(draft_after_v1["steps"]) == 1
+    new_draft_step = draft_after_v1["steps"][0]
+    assert new_draft_step["id"] != st1["id"]
+    assert new_draft_step["title_zh"] == "第一步"
+    assert len(new_draft_step["check_items"]) == 1
+    assert new_draft_step["check_items"][0]["label_zh"] == "檢查水平"
+
+    # 修改新草稿 → 不應影響已發佈 v1
+    client.put(f"/api/steps/{new_draft_step['id']}", json={"title_zh": "第一步（修訂二）"})
+
+    # 第二次發佈 → v2
+    r2 = client.post(f"/api/sops/{sop['id']}/publish", json={"note": "第二版調整"})
+    assert r2.status_code == 200
+    assert r2.get_json()["published_revision"] == 2
+    assert r2.get_json()["sop"]["current_revision"] == 2
+
+    # 修訂列表（降序、含 created_by_name，不含草稿 0）
+    revs = client.get(f"/api/sops/{sop['id']}/revisions").get_json()
+    assert [r["revision"] for r in revs] == [2, 1]
+    assert revs[0]["note"] == "第二版調整"
+    assert revs[1]["note"] == "初版發佈"
+    assert revs[0]["created_by_name"] == "ralf"
+
+    # 唯讀檢視 v1：保留原始標題與自檢項目
+    rev1 = client.get(f"/api/sops/{sop['id']}/revisions/1").get_json()
+    assert rev1["revision"] == 1
+    assert rev1["sop"]["id"] == sop["id"]
+    assert len(rev1["steps"]) == 1
+    assert rev1["steps"][0]["title_zh"] == "第一步"
+    assert len(rev1["steps"][0]["check_items"]) == 1
+    assert rev1["steps"][0]["check_items"][0]["label_zh"] == "檢查水平"
+
+    # 唯讀檢視 v2：反映第二版內容
+    rev2 = client.get(f"/api/sops/{sop['id']}/revisions/2").get_json()
+    assert rev2["steps"][0]["title_zh"] == "第一步（修訂二）"
+
+    # revision=0 或不存在 → 404
+    assert client.get(f"/api/sops/{sop['id']}/revisions/0").status_code == 404
+    assert client.get(f"/api/sops/{sop['id']}/revisions/99").status_code == 404
+
+
+def test_translate_step_success_with_fenced_json(client, monkeypatch):
+    _login(client)
+    _, steps = _create_sop_with_steps(client, ("鎖緊主軸螺絲",))
+    sid = steps[0]["id"]
+    client.put(
+        f"/api/steps/{sid}",
+        json={"content_zh": "以 12 N·m 鎖緊 M4 螺絲", "warnings_zh": "請依對角順序鎖附"},
+    )
+    client.put(
+        f"/api/steps/{sid}/check-items",
+        json={
+            "items": [
+                {"label_zh": "扭力確認", "type": "number", "unit": "N·m"},
+                {"label_zh": "外觀無刮傷", "type": "bool"},
+            ]
+        },
+    )
+
+    captured = {}
+
+    def fake_call_llm(payload, timeout=None):
+        captured["payload"] = payload
+        return (
+            "```json\n"
+            + json.dumps(
+                {
+                    "title_en": "Tighten Spindle Screws",
+                    "content_en": "Tighten M4 screws to 12 N·m",
+                    "warnings_en": "Tighten in diagonal sequence",
+                    "check_labels_en": ["Torque verification", "No surface scratches"],
+                },
+                ensure_ascii=False,
+            )
+            + "\n```"
+        )
+
+    monkeypatch.setattr(tc, "call_llm", fake_call_llm)
+
+    r = client.post(f"/api/steps/{sid}/translate")
+    assert r.status_code == 200
+    st = r.get_json()
+    assert captured["payload"]["reasoning_effort"] == "low"
+    assert st["title_en"] == "Tighten Spindle Screws"
+    assert st["content_en"] == "Tighten M4 screws to 12 N·m"
+    assert st["warnings_en"] == "Tighten in diagonal sequence"
+    assert [ci["label_en"] for ci in st["check_items"]] == [
+        "Torque verification",
+        "No surface scratches",
+    ]
+
+
+def test_translate_step_empty_warnings_preserves_warnings_en(client, monkeypatch):
+    _login(client)
+    _, steps = _create_sop_with_steps(client, ("清潔檯面",))
+    sid = steps[0]["id"]
+    client.put(f"/api/steps/{sid}", json={"warnings_zh": "", "warnings_en": "Existing EN warning"})
+
+    monkeypatch.setattr(
+        tc,
+        "call_llm",
+        lambda payload, timeout=None: json.dumps(
+            {
+                "title_en": "Clean Table",
+                "content_en": "Desc 1",
+                "warnings_en": "Should NOT overwrite",
+                "check_labels_en": [],
+            }
+        ),
+    )
+
+    r = client.post(f"/api/steps/{sid}/translate")
+    assert r.status_code == 200
+    st = r.get_json()
+    assert st["title_en"] == "Clean Table"
+    assert st["warnings_en"] == "Existing EN warning"
+
+
+def test_translate_step_unreachable_returns_503_and_preserves_en(client, monkeypatch):
+    _login(client)
+    _, steps = _create_sop_with_steps(client, ("步驟一",))
+    sid = steps[0]["id"]
+    client.put(f"/api/steps/{sid}", json={"title_en": "Original EN"})
+
+    def boom(payload, timeout=None):
+        raise ConnectionError("VPN unreachable")
+
+    monkeypatch.setattr(tc, "call_llm", boom)
+
+    r = client.post(f"/api/steps/{sid}/translate")
+    assert r.status_code == 503
+    body = r.get_json()
+    assert body["status"] == "pending"
+    assert "error" in body
+
+    # en 欄位維持原樣
+    detail = client.get(f"/api/sops/{steps[0]['sop_id']}").get_json()
+    assert detail["steps"][0]["title_en"] == "Original EN"
+
+
+def test_translate_step_mismatched_check_labels_fails(client, monkeypatch):
+    _login(client)
+    _, steps = _create_sop_with_steps(client, ("步驟一",))
+    sid = steps[0]["id"]
+    client.put(
+        f"/api/steps/{sid}/check-items",
+        json={"items": [{"label_zh": "項一", "type": "bool"}, {"label_zh": "項二", "type": "bool"}]},
+    )
+
+    monkeypatch.setattr(
+        tc,
+        "call_llm",
+        lambda payload, timeout=None: json.dumps(
+            {"title_en": "Step 1", "content_en": "Desc", "warnings_en": "", "check_labels_en": ["Only one"]}
+        ),
+    )
+
+    r = client.post(f"/api/steps/{sid}/translate")
+    assert r.status_code == 503
+    assert r.get_json()["status"] == "pending"
+    st = client.get(f"/api/sops/{steps[0]['sop_id']}").get_json()["steps"][0]
+    assert st["title_en"] is None
+    assert all(ci["label_en"] is None for ci in st["check_items"])
+
+
+def test_translate_all_partial_failure(client, monkeypatch):
+    _login(client)
+    sop, steps = _create_sop_with_steps(client, ("步驟一", "步驟二", "步驟三"))
+    call_count = {"n": 0}
+
+    def fake_llm(payload, timeout=None):
+        call_count["n"] += 1
+        user_data = json.loads(payload["messages"][1]["content"])
+        if user_data["title_zh"] == "步驟二":
+            raise TimeoutError("vLLM timeout")
+        return json.dumps(
+            {
+                "title_en": f"EN {user_data['title_zh']}",
+                "content_en": f"EN {user_data['content_zh']}",
+                "warnings_en": "",
+                "check_labels_en": [],
+            }
+        )
+
+    monkeypatch.setattr(tc, "call_llm", fake_llm)
+
+    r = client.post(f"/api/sops/{sop['id']}/translate-all")
+    assert r.status_code == 200
+    res = r.get_json()
+    assert res["translated"] == 2
+    assert res["failed"] == 1
+    assert len(res["errors"]) == 1
+    assert res["errors"][0]["step_id"] == steps[1]["id"]
+
+    # 驗證第 1、3 步已寫入英文，第 2 步維持未翻譯
+    after = client.get(f"/api/sops/{sop['id']}").get_json()["steps"]
+    assert after[0]["title_en"] == "EN 步驟一"
+    assert after[1]["title_en"] is None
+    assert after[2]["title_en"] == "EN 步驟三"
+
+
+def test_translate_status_endpoint(client, monkeypatch):
+    _login(client)
+
+    class _DummyResp:
+        status = 200
+
+        def read(self):
+            return b'{"data":[]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(tc.urllib.request, "urlopen", lambda req, timeout=3.0: _DummyResp())
+    r_ok = client.get("/api/translate/status")
+    assert r_ok.status_code == 200
+    assert r_ok.get_json()["ok"] is True
+    assert r_ok.get_json()["model"] == config.TRANSLATION_MODEL
+
+    def fail_open(req, timeout=3.0):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(tc.urllib.request, "urlopen", fail_open)
+    r_down = client.get("/api/translate/status")
+    assert r_down.status_code == 200
+    assert r_down.get_json()["ok"] is False
+    assert "detail" in r_down.get_json()

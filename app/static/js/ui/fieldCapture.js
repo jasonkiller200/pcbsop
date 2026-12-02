@@ -1,16 +1,41 @@
-/** M1 現場捕捉：SOP 詳情、步驟清單、拍照 + 語音、離線 outbox。 */
+/** SOP 詳情視圖：M1 現場捕捉（拍照 + 語音 + outbox）+ M2 PC 編輯器（拖曳排序、發佈、翻譯、修訂歷史）。 */
+import { api } from "../api.js";
 import { state } from "../state.js";
 import { outboxAdd, outboxGetAll, syncOutbox, uuid } from "../offlineStore.js";
 import { createDictation } from "../voice.js";
 import { escapeHtml } from "./sopList.js";
+import { renderStepEditor } from "./stepEditor.js";
+import {
+  closeRevisionPanel,
+  exitRevisionReadonly,
+  openRevisionReadonly,
+  toggleRevisionPanel,
+} from "./revisions.js";
 
 let dictation = null;
 let currentPhoto = null;
 let currentSop = null;
+let toastTimer = null;
+let draggedStepId = null;
+let onReturnToList = null;
 
 const $ = (id) => document.getElementById(id);
 
-function openLightbox(src) {
+export function setOnReturnToList(fn) {
+  onReturnToList = fn;
+}
+
+export function showToast(msg, isError = false) {
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.toggle("error", Boolean(isError));
+  el.classList.remove("hidden");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 3500);
+}
+
+export function openLightbox(src) {
   $("lightbox-img").src = src;
   $("lightbox").classList.remove("hidden");
 }
@@ -23,61 +48,342 @@ function showView(id) {
 
 export function showList() {
   if (dictation && $("voice-btn").classList.contains("voice-active")) dictation.stop();
+  closeRevisionPanel();
+  exitRevisionReadonly();
+  $("sop-meta-form").classList.add("hidden");
   currentSop = null;
+  state.currentSop = null;
+  state.selectedStepId = null;
+  state.viewingRevision = null;
   showView("sop-list-view");
+  if (onReturnToList) onReturnToList();
 }
 
-export async function openSop(id) {
-  const res = await fetch(`/api/sops/${id}`);
-  if (!res.ok) {
-    let msg = "HTTP " + res.status;
-    try { msg = (await res.json()).error || msg; } catch { /* 忽略 */ }
-    throw new Error(msg);
-  }
-  const data = await res.json();
-  currentSop = data.sop;
-  state.steps = data.steps;
+function renderSopHeader() {
+  if (!currentSop) return;
   $("sop-detail-title").textContent = currentSop.title_zh;
-  $("sop-detail-badge").textContent = currentSop.status === "published" ? "已發佈" : "草稿";
-  $("sop-detail-sub").textContent = currentSop.machine_model || "";
+  const badge = $("sop-detail-badge");
+  const rev = Number(currentSop.current_revision || 0);
+  if (rev > 0) {
+    badge.textContent = `v${rev}（已發佈）＋ 草稿編輯中`;
+    badge.className = "badge-static badge-published";
+  } else {
+    badge.textContent = "草稿（未發佈）";
+    badge.className = "badge-static";
+  }
+  const subParts = [currentSop.title_en, currentSop.machine_model].filter(Boolean);
+  $("sop-detail-sub").textContent = subParts.join(" ・ ");
+}
+
+async function checkEngineStatus() {
+  const badge = $("engine-status-badge");
+  if (!badge) return;
+  badge.textContent = "檢測翻譯引擎…";
+  badge.className = "engine-badge";
+  try {
+    const st = await api("/api/translate/status");
+    if (st.ok) {
+      badge.textContent = "🟢 翻譯引擎連線中";
+      badge.className = "engine-badge online";
+      badge.title = `${st.model} @ ${st.url}`;
+    } else {
+      badge.textContent = "🔴 未連線";
+      badge.className = "engine-badge offline";
+      badge.title = st.detail || st.url || "";
+    }
+  } catch (err) {
+    badge.textContent = "🔴 未連線";
+    badge.className = "engine-badge offline";
+    badge.title = err.message || "";
+  }
+}
+
+function selectStep(stepId) {
+  state.selectedStepId = stepId;
+  const step = (state.steps || []).find((s) => s.id === stepId) || null;
   renderSteps();
+  renderStepEditor(step, {
+    onStepUpdated: (updated) => {
+      const idx = (state.steps || []).findIndex((s) => s.id === updated.id);
+      if (idx >= 0) state.steps[idx] = updated;
+      renderSteps();
+    },
+    onOpenLightbox: openLightbox,
+    showToast,
+  });
+}
+
+export async function openSop(id, { preserveSeq = null } = {}) {
+  const data = await api(`/api/sops/${id}`);
+  currentSop = data.sop;
+  state.currentSop = data.sop;
+  state.steps = data.steps || [];
+  state.viewingRevision = null;
+
+  closeRevisionPanel();
+  exitRevisionReadonly();
+  $("sop-meta-form").classList.add("hidden");
+  renderSopHeader();
+
+  // 決定選中哪一個步驟
+  let targetStep = null;
+  if (preserveSeq != null) {
+    targetStep = state.steps.find((s) => s.seq === preserveSeq) || null;
+  }
+  if (!targetStep && state.selectedStepId != null) {
+    targetStep = state.steps.find((s) => s.id === state.selectedStepId) || null;
+  }
+  if (!targetStep && state.steps.length > 0) {
+    targetStep = state.steps[0];
+  }
+  state.selectedStepId = targetStep ? targetStep.id : null;
+
+  renderSteps();
+  renderStepEditor(targetStep, {
+    onStepUpdated: (updated) => {
+      const idx = (state.steps || []).findIndex((s) => s.id === updated.id);
+      if (idx >= 0) state.steps[idx] = updated;
+      renderSteps();
+    },
+    onOpenLightbox: openLightbox,
+    showToast,
+  });
+
   showView("sop-detail-view");
   if (!dictation) initVoice();
+  checkEngineStatus();
+}
+
+async function applyReorder(fromId, toId) {
+  if (!currentSop || fromId === toId) return;
+  const list = [...(state.steps || [])];
+  const fromIdx = list.findIndex((s) => s.id === fromId);
+  const toIdx = list.findIndex((s) => s.id === toId);
+  if (fromIdx < 0 || toIdx < 0) return;
+
+  const [moved] = list.splice(fromIdx, 1);
+  list.splice(toIdx, 0, moved);
+  list.forEach((s, i) => { s.seq = i + 1; });
+  state.steps = list;
+  renderSteps();
+
+  try {
+    await api(`/api/sops/${currentSop.id}/steps/order`, {
+      method: "PUT",
+      body: { order: list.map((s) => s.id) },
+    });
+    const active = state.steps.find((s) => s.id === state.selectedStepId) || null;
+    if (active) {
+      renderStepEditor(active, {
+        onStepUpdated: (updated) => {
+          const idx = (state.steps || []).findIndex((s) => s.id === updated.id);
+          if (idx >= 0) state.steps[idx] = updated;
+          renderSteps();
+        },
+        onOpenLightbox: openLightbox,
+        showToast,
+      });
+    }
+    showToast("步驟順序已更新");
+  } catch (err) {
+    showToast("排序儲存失敗：" + err.message, true);
+    await openSop(currentSop.id);
+  }
 }
 
 function renderSteps() {
   const list = $("step-list");
   list.innerHTML = "";
-  $("step-empty").classList.toggle("hidden", (state.steps || []).length > 0);
-  for (const st of state.steps || []) {
+  const steps = state.steps || [];
+  $("step-empty").classList.toggle("hidden", steps.length > 0);
+  const countLabel = $("step-count-label");
+  if (countLabel) countLabel.textContent = `${steps.length} 步`;
+
+  for (const st of steps) {
     const item = document.createElement("div");
-    item.className = "step-item";
+    item.className = "step-item" + (st.id === state.selectedStepId ? " active" : "");
+    item.draggable = true;
+    item.dataset.id = String(st.id);
+
     const photos = (st.photo_names || [])
-      .map((n) => `<img class="step-thumb" src="/media/${n}" data-media="${escapeHtml(n)}" alt="">`)
+      .map((n) => `<img class="step-thumb-sm" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="">`)
       .join("");
+    const enHtml = (st.title_en || "").trim()
+      ? `<span class="step-item-en-text">${escapeHtml(st.title_en)}</span>`
+      : '<span class="badge-warn">未翻譯</span>';
+
     item.innerHTML = `
       <div class="step-item-head">
+        <span class="drag-handle" title="拖曳排序">⋮⋮</span>
         <span class="step-seq">${st.seq}</span>
-        <span class="step-item-title">${escapeHtml(st.title_zh)}</span>
+        <div class="step-item-titles">
+          <span class="step-item-title">${escapeHtml(st.title_zh)}</span>
+          <div class="step-item-en-row">${enHtml}</div>
+        </div>
         <button type="button" class="step-del" data-id="${st.id}" title="刪除此步驟">🗑</button>
       </div>
-      ${st.content_zh ? `<p class="step-item-content">${escapeHtml(st.content_zh)}</p>` : ""}
       ${photos ? `<div class="step-photos">${photos}</div>` : ""}`;
+
+    // 點選載入右側編輯器
+    item.addEventListener("click", (e) => {
+      if (e.target.closest(".step-del") || e.target.closest(".step-thumb-sm")) return;
+      selectStep(st.id);
+    });
+
+    // HTML5 拖曳排序
+    item.addEventListener("dragstart", (e) => {
+      draggedStepId = st.id;
+      item.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(st.id));
+      }
+    });
+    item.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (draggedStepId != null && draggedStepId !== st.id) {
+        item.classList.add("drag-over");
+      }
+    });
+    item.addEventListener("dragleave", () => item.classList.remove("drag-over"));
+    item.addEventListener("drop", (e) => {
+      e.preventDefault();
+      item.classList.remove("drag-over");
+      const fromId = draggedStepId != null
+        ? draggedStepId
+        : Number(e.dataTransfer && e.dataTransfer.getData("text/plain"));
+      draggedStepId = null;
+      if (fromId && fromId !== st.id) {
+        applyReorder(fromId, st.id);
+      }
+    });
+    item.addEventListener("dragend", () => {
+      draggedStepId = null;
+      item.classList.remove("dragging");
+      list.querySelectorAll(".drag-over").forEach((el) => el.classList.remove("drag-over"));
+    });
+
     list.appendChild(item);
   }
+
   list.querySelectorAll(".step-del").forEach((b) =>
-    b.addEventListener("click", async () => {
-      if (!confirm("刪除此步驟？（照片一併刪除）")) return;
-      const res = await fetch(`/api/steps/${b.dataset.id}`, { method: "DELETE" });
-      if (!res.ok) return alert("刪除失敗：HTTP " + res.status);
-      await openSop(currentSop.id);
+    b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!confirm("刪除此步驟？（未被引用的照片一併刪除）")) return;
+      try {
+        await api(`/api/steps/${b.dataset.id}`, { method: "DELETE" });
+        if (state.selectedStepId === Number(b.dataset.id)) {
+          state.selectedStepId = null;
+        }
+        await openSop(currentSop.id);
+        showToast("已刪除步驟");
+      } catch (err) {
+        showToast("刪除失敗：" + err.message, true);
+      }
     })
   );
-  list.querySelectorAll(".step-thumb").forEach((img) =>
-    img.addEventListener("click", () => openLightbox(`/media/${img.dataset.media}`))
+  list.querySelectorAll(".step-thumb-sm").forEach((img) =>
+    img.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openLightbox(`/media/${img.dataset.media}`);
+    })
   );
 }
 
+// SOP 主檔編輯（標題/機型）
+$("edit-sop-btn").addEventListener("click", () => {
+  if (!currentSop) return;
+  const form = $("sop-meta-form");
+  const opening = form.classList.contains("hidden");
+  form.classList.toggle("hidden", !opening);
+  if (opening) {
+    $("sop-meta-title-zh").value = currentSop.title_zh || "";
+    $("sop-meta-title-en").value = currentSop.title_en || "";
+    $("sop-meta-model").value = currentSop.machine_model || "";
+    $("sop-meta-title-zh").focus();
+  }
+});
+$("sop-meta-cancel").addEventListener("click", () => $("sop-meta-form").classList.add("hidden"));
+$("sop-meta-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!currentSop) return;
+  const title_zh = $("sop-meta-title-zh").value.trim();
+  const title_en = $("sop-meta-title-en").value.trim();
+  const machine_model = $("sop-meta-model").value.trim();
+  if (!title_zh) return;
+  try {
+    const updated = await api(`/api/sops/${currentSop.id}`, {
+      method: "PUT",
+      body: { title_zh, title_en, machine_model },
+    });
+    currentSop = updated;
+    state.currentSop = updated;
+    renderSopHeader();
+    $("sop-meta-form").classList.add("hidden");
+    showToast("SOP 主檔已更新");
+  } catch (err) {
+    showToast("更新失敗：" + err.message, true);
+  }
+});
+
+// 發佈
+$("publish-btn").addEventListener("click", async () => {
+  if (!currentSop) return;
+  const note = prompt("請輸入本次修訂說明（可留空）：", "");
+  if (note === null) return; // 使用者取消
+  const btn = $("publish-btn");
+  const activeStep = (state.steps || []).find((s) => s.id === state.selectedStepId);
+  const activeSeq = activeStep ? activeStep.seq : null;
+  btn.disabled = true;
+  try {
+    const res = await api(`/api/sops/${currentSop.id}/publish`, {
+      method: "POST",
+      body: { note },
+    });
+    await openSop(currentSop.id, { preserveSeq: activeSeq });
+    showToast(`發佈成功：v${res.published_revision}（已自動建立新草稿）`);
+  } catch (err) {
+    showToast("發佈失敗：" + err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// 修訂歷史
+$("revisions-btn").addEventListener("click", () => {
+  if (!currentSop) return;
+  toggleRevisionPanel(currentSop.id, {
+    onSelectRevision: (rev) => {
+      state.viewingRevision = rev;
+      openRevisionReadonly(currentSop.id, rev, {
+        onBackToDraft: () => { state.viewingRevision = null; },
+        onOpenLightbox: openLightbox,
+        showToast,
+      });
+    },
+    showToast,
+  });
+});
+
+// 全部翻譯
+$("translate-all-btn").addEventListener("click", async () => {
+  if (!currentSop) return;
+  const btn = $("translate-all-btn");
+  btn.disabled = true;
+  btn.textContent = "翻譯中…";
+  try {
+    const res = await api(`/api/sops/${currentSop.id}/translate-all`, { method: "POST" });
+    await openSop(currentSop.id);
+    showToast(`翻譯完成：${res.translated} 成功、${res.failed} 失敗`, res.failed > 0 && res.translated === 0);
+  } catch (err) {
+    showToast("全部翻譯失敗：" + err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "全部翻譯";
+  }
+});
+
+// M1 語音輸入
 function initVoice() {
   const btn = $("voice-btn");
   const status = $("voice-status");
@@ -112,7 +418,7 @@ function initVoice() {
   });
 }
 
-// 照片
+// M1 照片
 const photoInput = $("capture-photo-input");
 const photoPreview = $("capture-photo-preview");
 const photoRemove = $("capture-photo-remove");
@@ -134,7 +440,7 @@ photoRemove.addEventListener("click", () => {
   photoRemove.classList.add("hidden");
 });
 
-// 儲存步驟
+// M1 快速儲存新步驟
 async function postStep(fd) {
   const res = await fetch(`/api/sops/${currentSop.id}/steps`, { method: "POST", body: fd });
   if (!res.ok) {
@@ -142,34 +448,43 @@ async function postStep(fd) {
     try { msg = (await res.json()).error || msg; } catch { /* 忽略 */ }
     throw new Error(msg);
   }
+  return res.json();
 }
 
 $("capture-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!currentSop) return;
   const title = $("capture-title").value.trim();
   const content = $("capture-content").value.trim();
   if (!title) return;
   if (dictation) dictation.stop();
 
   const client_uuid = uuid();
-  if (navigator.onLine) {
-    const fd = new FormData();
-    fd.append("title", title);
-    fd.append("content", content);
-    if (currentPhoto) fd.append("photo", currentPhoto, "step.jpg");
-    fd.append("client_uuid", client_uuid);
-    await postStep(fd);
-  } else {
-    await outboxAdd({
-      id: client_uuid,
-      sopId: currentSop.id,
-      title,
-      content,
-      photo: currentPhoto,
-      photoName: "step.jpg",
-      createdAt: new Date().toISOString(),
-    });
-    refreshOutboxBar();
+  let createdStep = null;
+  try {
+    if (navigator.onLine) {
+      const fd = new FormData();
+      fd.append("title", title);
+      fd.append("content", content);
+      if (currentPhoto) fd.append("photo", currentPhoto, "step.jpg");
+      fd.append("client_uuid", client_uuid);
+      createdStep = await postStep(fd);
+    } else {
+      await outboxAdd({
+        id: client_uuid,
+        sopId: currentSop.id,
+        title,
+        content,
+        photo: currentPhoto,
+        photoName: "step.jpg",
+        createdAt: new Date().toISOString(),
+      });
+      refreshOutboxBar();
+      showToast("離線中：已暫存待上傳佇列");
+    }
+  } catch (err) {
+    showToast("新增步驟失敗：" + err.message, true);
+    return;
   }
 
   e.target.reset();
@@ -177,6 +492,9 @@ $("capture-form").addEventListener("submit", async (e) => {
   photoPreview.classList.add("hidden");
   photoRemove.classList.add("hidden");
   $("voice-interim").classList.add("hidden");
+  if (createdStep && createdStep.id) {
+    state.selectedStepId = createdStep.id;
+  }
   await openSop(currentSop.id);
 });
 

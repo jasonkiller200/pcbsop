@@ -2,7 +2,7 @@
 import { api } from "./api.js";
 import { state } from "./state.js";
 import { loadSops } from "./ui/sopList.js";
-import { openSop, showList, initOutbox } from "./ui/fieldCapture.js";
+import { openSop, showList, initOutbox, setOnReturnToList } from "./ui/fieldCapture.js";
 
 const loginView = document.getElementById("login-view");
 const appView = document.getElementById("app-view");
@@ -40,6 +40,9 @@ async function enterApp() {
   }
   entered = true;
   const open = (id) => openSop(id).catch((e) => alert("無法開啟 SOP：" + e.message));
+  setOnReturnToList(() => {
+    loadSops(open).catch(() => {});
+  });
   await loadSops(open).catch((e) => alert("載入 SOP 清單失敗：" + e.message));
   initOutbox();
   wireSopForm(open);
@@ -60,10 +63,10 @@ function wireSopForm(open) {
     const machine_model = document.getElementById("new-sop-model").value.trim();
     if (!title) return;
     try {
-      await api("/api/sops", { method: "POST", body: { title_zh: title, machine_model } });
+      const created = await api("/api/sops", { method: "POST", body: { title_zh: title, machine_model } });
       form.reset();
       form.classList.add("hidden");
-      await loadSops(open);
+      open(created.id);
     } catch (err) {
       alert("建立失敗：" + err.message);
     }

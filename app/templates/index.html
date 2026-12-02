@@ -6,6 +6,7 @@
   <title>PCB 鑽孔機裝配 SOP 系統</title>
   <link rel="stylesheet" href="/static/css/base.css">
   <link rel="stylesheet" href="/static/css/field.css">
+  <link rel="stylesheet" href="/static/css/editor.css">
 </head>
 <body>
   <!-- 登入畫面 -->
@@ -40,7 +41,7 @@
     </div>
 
     <div id="role-gate" class="view hidden">
-      <p class="empty-tip">目前版本（M1 現場捕捉）只開放管理員使用。裝配者功能於 M3 上線。</p>
+      <p class="empty-tip">目前版本只開放管理員使用。裝配者功能於 M3 上線。</p>
     </div>
 
     <!-- SOP 清單 -->
@@ -60,39 +61,88 @@
       <div id="sop-list" class="sop-list"></div>
     </section>
 
-    <!-- SOP 詳情（M1 現場捕捉） -->
+    <!-- SOP 詳情（M1 現場捕捉 + M2 PC 編輯器） -->
     <section id="sop-detail-view" class="view hidden">
-      <div class="view-head">
-        <button id="back-btn" class="btn-ghost">← 返回</button>
-        <h2 id="sop-detail-title"></h2>
-        <span id="sop-detail-badge" class="badge-static"></span>
-      </div>
-      <p id="sop-detail-sub" class="muted"></p>
+      <div class="sop-header">
+        <div class="sop-header-top">
+          <button id="back-btn" class="btn-ghost">← 返回</button>
+          <div class="sop-title-block">
+            <div class="sop-title-row">
+              <h2 id="sop-detail-title"></h2>
+              <span id="sop-detail-badge" class="badge-static"></span>
+            </div>
+            <p id="sop-detail-sub" class="muted sop-sub-line"></p>
+          </div>
+          <div class="sop-header-actions">
+            <span id="engine-status-badge" class="engine-badge">檢測翻譯引擎…</span>
+            <button type="button" id="edit-sop-btn" class="btn-ghost">編輯標題/機型</button>
+            <button type="button" id="translate-all-btn" class="btn-ghost">全部翻譯</button>
+            <button type="button" id="revisions-btn" class="btn-ghost">修訂歷史</button>
+            <button type="button" id="publish-btn" class="btn-primary">發佈</button>
+          </div>
+        </div>
 
-      <div id="step-list" class="step-list"></div>
-      <p id="step-empty" class="empty-tip hidden">還沒有步驟。用下面的「新步驟」拍照 + 語音開始記錄。</p>
-
-      <!-- 新步驟捕捉卡 -->
-      <form id="capture-form" class="capture-card">
-        <h3>新步驟</h3>
-        <div class="capture-photo">
-          <label class="btn-ghost cam-btn">📷 拍照
-            <input id="capture-photo-input" type="file" accept="image/*" capture="environment" hidden>
+        <!-- 行內編輯 SOP 主檔 -->
+        <form id="sop-meta-form" class="sop-meta-form hidden">
+          <label>SOP 標題（中文）
+            <input id="sop-meta-title-zh" required>
           </label>
-          <img id="capture-photo-preview" class="photo-preview hidden" alt="預覽">
-          <button type="button" id="capture-photo-remove" class="btn-ghost hidden">移除照片</button>
+          <label>SOP 標題（英文）
+            <input id="sop-meta-title-en" placeholder="English title">
+          </label>
+          <label>機型
+            <input id="sop-meta-model" placeholder="例：PD-200">
+          </label>
+          <div class="sop-meta-actions">
+            <button type="submit" class="btn-primary">儲存主檔</button>
+            <button type="button" id="sop-meta-cancel" class="btn-ghost">取消</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 修訂歷史下拉清單 -->
+      <div id="revision-panel" class="revision-panel hidden"></div>
+
+      <!-- 歷史修訂唯讀檢視 -->
+      <div id="revision-readonly-view" class="hidden"></div>
+
+      <!-- PC 雙欄編輯布局（手機自動上下堆疊） -->
+      <div id="editor-layout" class="editor-layout">
+        <!-- 左側：步驟清單 + 快速加步驟（M1 現場捕捉） -->
+        <div class="editor-sidebar">
+          <div class="sidebar-section-head">
+            <span>步驟清單（拖曳排序・點選編輯）</span>
+            <span id="step-count-label"></span>
+          </div>
+          <div id="step-list" class="step-list"></div>
+          <p id="step-empty" class="empty-tip hidden">還沒有步驟。用下面的「新步驟」拍照 + 語音開始記錄。</p>
+
+          <!-- 新步驟捕捉卡（M1 現場捕捉入口） -->
+          <form id="capture-form" class="capture-card">
+            <h3>＋ 快速加步驟</h3>
+            <div class="capture-photo">
+              <label class="btn-ghost cam-btn">📷 拍照
+                <input id="capture-photo-input" type="file" accept="image/*" capture="environment" hidden>
+              </label>
+              <img id="capture-photo-preview" class="photo-preview hidden" alt="預覽">
+              <button type="button" id="capture-photo-remove" class="btn-ghost hidden">移除照片</button>
+            </div>
+            <input id="capture-title" class="capture-title" placeholder="步驟標題（例：安裝主軸軸承）" required>
+            <div class="voice-row">
+              <button type="button" id="voice-btn" class="voice-btn">🎙 開始語音輸入</button>
+              <span id="voice-status" class="muted"></span>
+            </div>
+            <div id="voice-interim" class="voice-interim hidden"></div>
+            <textarea id="capture-content" rows="4" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
+            <div class="form-actions">
+              <button type="submit" class="btn-primary">儲存步驟</button>
+            </div>
+          </form>
         </div>
-        <input id="capture-title" class="capture-title" placeholder="步驟標題（例：安裝主軸軸承）" required>
-        <div class="voice-row">
-          <button type="button" id="voice-btn" class="voice-btn">🎙 開始語音輸入</button>
-          <span id="voice-status" class="muted"></span>
-        </div>
-        <div id="voice-interim" class="voice-interim hidden"></div>
-        <textarea id="capture-content" rows="5" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
-        <div class="form-actions">
-          <button type="submit" class="btn-primary">儲存步驟</button>
-        </div>
-      </form>
+
+        <!-- 右側：步驟詳細編輯器（M2） -->
+        <div id="step-editor-pane" class="editor-main"></div>
+      </div>
     </section>
   </div>
 
@@ -101,6 +151,9 @@
     <img id="lightbox-img" alt="">
     <button id="lightbox-close">✕</button>
   </div>
+
+  <!-- 輕量提示列 -->
+  <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="/static/js/main.js"></script>
 </body>

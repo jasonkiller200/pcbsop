@@ -22,10 +22,13 @@ export function renderSopList(sops, onOpen) {
       `${s.step_count || 0} 個步驟`,
       (s.updated_at || "").slice(0, 16).replace("T", " "),
     ].filter(Boolean).join(" ・ ");
+    const badgeText = s.status === "published" && s.current_revision
+      ? `v${s.current_revision} 已發佈`
+      : "草稿";
     card.innerHTML = `
       <div class="sop-card-title">${escapeHtml(s.title_zh)}</div>
       <div class="sop-card-sub muted">${sub}</div>
-      <span class="badge">${s.status === "published" ? "已發佈" : "草稿"}</span>`;
+      <span class="badge">${badgeText}</span>`;
     card.addEventListener("click", () => onOpen(s.id));
     el.appendChild(card);
   }

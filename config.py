@@ -20,6 +20,6 @@ DEFAULT_ADMIN_PASSWORD = os.environ.get("PCB_SOP_ADMIN_PASSWORD", "changeme123")
 # 翻譯引擎：本機 vLLM（OpenAI 相容 API）
 # 筆電端需 VPN 連回 192.168.7.22；回公司主機部屬後為 LAN 直連
 TRANSLATION_API_URL = os.environ.get("PCB_SOP_LLM_URL", "http://192.168.7.22:8001/v1/chat/completions")
-TRANSLATION_MODEL = os.environ.get("PCB_SOP_LLM_MODEL", "Qwen3.8-27B-AWQ-INT4")
+TRANSLATION_MODEL = os.environ.get("PCB_SOP_LLM_MODEL", "/home/jason/models/Qwen3.8-27B-AWQ-INT4")
 TRANSLATION_REASONING_EFFORT = "low"  # 伺服器只接受 xhigh/medium/low；翻譯用 low 最快
 TRANSLATION_TIMEOUT = 60
