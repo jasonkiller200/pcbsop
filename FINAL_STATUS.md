@@ -29,21 +29,12 @@
 2. AI 助手回覆含模型推理過程文字（Qwen3.8 在 reasoning_effort=low 仍會把思考放進 content；答案正確）
 3. **ralf 初始密碼尚未改**——首次登入後請用介面或 `PUT /api/me/password` 修改
 
-## ⚠️ 待你早上處理：測試資料未清理
-DB 刪除操作需要互動批准，你睡覺時被安全門擋下（不重試）。殘留的測試資料：
-- 1 支 SOP：「M2 E2E 主測試 SOP」（v1 已發佈 + 草稿、2 步驟、2 個自檢項目）
-- 1 張工單：#1（WO-001、通過、操作員 op1）
-- 1 個帳號：`op1`（operator、測試操作員）
-- 對應的 AI 對話串
-- `sop_media/_pw.txt`（暫存檔）
-- `backups/` 有 2 份備份 zip（**這是正常備份功能產出的，保留無妨**）
-
-清理方式（你醒後跟我說一聲「清理測試資料」即可，或自己執行）：
-```
-cd D:\ai_develop\pcbsop
-.venv\Scripts\python.exe -c "import sqlite3,config; con=sqlite3.connect(config.DB_PATH); con.execute('PRAGMA foreign_keys=ON'); con.execute(\"DELETE FROM sops WHERE title_zh LIKE 'M2 E2E%'\"); con.execute(\"DELETE FROM users WHERE username='op1'\"); con.commit(); print('done')"
-```
-（工單/AI 串會隨外鍵聯動刪除；op1 的工單已先被刪所以可以刪帳號）
+## ✅ 測試資料已清理（2026-12-03 晨）
+用 `cleanup_test_data.py`（腳本保留在 repo，冪等可重跑）清理：
+刪除 2 支測試 SOP（M2 E2E 主測試 SOP、M2 E2E 驗收 SOP，含修訂、步驟、
+2 張工單、AI 對話串）、op1 測試帳號、`sop_media/_pw.txt` 暫存檔。
+DB 現況：0 SOP、0 工單、僅 ralf（admin）帳號。
+`backups/` 有 2 份備份 zip（正常備份功能產出，保留）。
 
 ## 如何啟動
 ```
