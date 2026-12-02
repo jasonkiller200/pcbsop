@@ -4,11 +4,11 @@ import re
 import uuid
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, g, jsonify, request
 
 import config
+from app.decorators import admin_required, login_required
 from app.models import sop as sop_model
-from app.models import user as user_model
 
 bp = Blueprint("sops", __name__)
 
@@ -17,17 +17,6 @@ ALLOWED_IMG_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 
 def _db() -> str:
     return config.DB_PATH
-
-
-def _require_admin():
-    """回 (user_row, None) 或 (None, error_response)。"""
-    uid = session.get("user_id")
-    if not uid:
-        return None, (jsonify(error="尚未登入"), 401)
-    row = user_model.get_user_by_id(_db(), uid)
-    if not row or row["role"] != "admin":
-        return None, (jsonify(error="需要管理員權限"), 403)
-    return row, None
 
 
 def _clean_name(name: str) -> str:
@@ -70,32 +59,31 @@ def _parse_optional_float(value, field_name: str):
 
 
 @bp.get("/api/sops")
+@login_required
 def list_sops():
-    _, err = _require_admin()
-    if err:
-        return err
-    return jsonify(sop_model.list_sops(_db()))
+    """SOP 清單：admin 看全部，operator 只看已發佈 SOP。"""
+    published_only = g.user["role"] != "admin"
+    return jsonify(sop_model.list_sops(_db(), published_only=published_only))
 
 
 @bp.post("/api/sops")
+@admin_required
 def create_sop():
-    row, err = _require_admin()
-    if err:
-        return err
     data = request.get_json(silent=True) or {}
     title = str(data.get("title_zh", "")).strip()
     machine_model = str(data.get("machine_model", "")).strip() or None
     if not title:
         return jsonify(error="請輸入 SOP 標題"), 400
-    sop_id = sop_model.create_sop(_db(), title, machine_model, row["id"])
+    sop_id = sop_model.create_sop(_db(), title, machine_model, g.user["id"])
     return jsonify(sop_model.get_sop(_db(), sop_id)), 201
 
 
 @bp.get("/api/sops/<int:sop_id>")
+@login_required
 def get_sop(sop_id):
-    _, err = _require_admin()
-    if err:
-        return err
+    """取得 SOP 草稿詳情（僅 admin 可看；operator 回 404）。"""
+    if g.user["role"] != "admin":
+        return jsonify(error="SOP 不存在"), 404
     data = sop_model.get_sop_detail(_db(), sop_id)
     if not data:
         return jsonify(error="SOP 不存在"), 404
@@ -103,11 +91,9 @@ def get_sop(sop_id):
 
 
 @bp.put("/api/sops/<int:sop_id>")
+@admin_required
 def update_sop(sop_id):
     """更新 SOP 主檔標題（中/英）與機型。"""
-    _, err = _require_admin()
-    if err:
-        return err
     data = request.get_json(silent=True) or {}
     fields = {}
     if "title_zh" in data:
@@ -130,14 +116,12 @@ def update_sop(sop_id):
 
 
 @bp.post("/api/sops/<int:sop_id>/steps")
+@admin_required
 def add_step(sop_id):
     """新增步驟到草稿（multipart：title / content / photo / client_uuid）。
 
     client_uuid 冪等：離線重傳同一筆回 200 與既有 id。
     """
-    _, err = _require_admin()
-    if err:
-        return err
     title = str(request.form.get("title", "")).strip()
     content = str(request.form.get("content", "")).strip()
     client_uuid = str(request.form.get("client_uuid", "")).strip() or None
@@ -160,11 +144,9 @@ def add_step(sop_id):
 
 
 @bp.put("/api/steps/<int:step_id>")
+@admin_required
 def update_step(step_id):
     """更新步驟欄位（中英雙語標題/說明/警告、工具、規格、預估時間）。"""
-    _, err = _require_admin()
-    if err:
-        return err
     data = request.get_json(silent=True) or {}
     fields = {}
     if "title_zh" in data:
@@ -206,10 +188,8 @@ def update_step(step_id):
 
 
 @bp.delete("/api/steps/<int:step_id>")
+@admin_required
 def delete_step(step_id):
-    _, err = _require_admin()
-    if err:
-        return err
     deleted, names = sop_model.delete_step(_db(), step_id)
     if not deleted:
         return jsonify(error="步驟不存在"), 404
@@ -218,11 +198,9 @@ def delete_step(step_id):
 
 
 @bp.put("/api/sops/<int:sop_id>/steps/order")
+@admin_required
 def reorder_steps(sop_id):
     """重排目前草稿修訂的全部步驟順序（seq 1..n）。"""
-    _, err = _require_admin()
-    if err:
-        return err
     data = request.get_json(silent=True) or {}
     order = data.get("order")
     if not isinstance(order, list) or any(isinstance(x, bool) or not isinstance(x, int) for x in order):
@@ -237,11 +215,9 @@ def reorder_steps(sop_id):
 
 
 @bp.put("/api/steps/<int:step_id>/check-items")
+@admin_required
 def replace_check_items(step_id):
     """整批取代步驟的自檢項目清單（seq 1..n）。"""
-    _, err = _require_admin()
-    if err:
-        return err
     data = request.get_json(silent=True) or {}
     raw_items = data.get("items")
     if not isinstance(raw_items, list):
@@ -285,15 +261,13 @@ def replace_check_items(step_id):
 
 
 @bp.post("/api/sops/<int:sop_id>/publish")
+@admin_required
 def publish_sop(sop_id):
     """發佈目前草稿修訂為正式版本，並複製建立新草稿。"""
-    row, err = _require_admin()
-    if err:
-        return err
     data = request.get_json(silent=True) or {}
     note = str(data.get("note", "")).strip() or None
     try:
-        updated_sop, pub_rev = sop_model.publish_sop(_db(), sop_id, note, row["id"])
+        updated_sop, pub_rev = sop_model.publish_sop(_db(), sop_id, note, g.user["id"])
     except LookupError as e:
         return jsonify(error=str(e)), 404
     except ValueError as e:
@@ -302,11 +276,9 @@ def publish_sop(sop_id):
 
 
 @bp.get("/api/sops/<int:sop_id>/revisions")
+@admin_required
 def list_revisions(sop_id):
     """列出已發佈修訂歷史（revision 降序）。"""
-    _, err = _require_admin()
-    if err:
-        return err
     revs = sop_model.list_revisions(_db(), sop_id)
     if revs is None:
         return jsonify(error="SOP 不存在"), 404
@@ -314,11 +286,9 @@ def list_revisions(sop_id):
 
 
 @bp.get("/api/sops/<int:sop_id>/revisions/<int:rev>")
+@admin_required
 def get_revision(sop_id, rev):
     """取得指定已發佈修訂的唯讀內容。"""
-    _, err = _require_admin()
-    if err:
-        return err
     detail = sop_model.get_revision_detail(_db(), sop_id, rev)
     if detail is None:
         return jsonify(error="修訂版本不存在"), 404

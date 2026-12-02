@@ -8,7 +8,8 @@ import urllib.request
 from flask import Blueprint, jsonify
 
 import config
-from app.controllers.sop_controller import _db, _require_admin
+from app.controllers.sop_controller import _db
+from app.decorators import admin_required
 from app.models import sop as sop_model
 
 bp = Blueprint("translate", __name__)
@@ -164,11 +165,9 @@ def translate_step_record(db_path: str, step: dict) -> dict:
 
 
 @bp.post("/api/steps/<int:step_id>/translate")
+@admin_required
 def translate_step(step_id):
     """翻譯單一步驟（失敗回 503，英文欄位保持原樣）。"""
-    _, err = _require_admin()
-    if err:
-        return err
     step = sop_model.get_step(_db(), step_id)
     if not step:
         return jsonify(error="步驟不存在"), 404
@@ -180,11 +179,9 @@ def translate_step(step_id):
 
 
 @bp.post("/api/sops/<int:sop_id>/translate-all")
+@admin_required
 def translate_all(sop_id):
     """順序翻譯草稿的所有步驟（一律回 200 統計結果）。"""
-    _, err = _require_admin()
-    if err:
-        return err
     detail = sop_model.get_sop_detail(_db(), sop_id)
     if not detail:
         return jsonify(error="SOP 不存在"), 404
@@ -203,9 +200,7 @@ def translate_all(sop_id):
 
 
 @bp.get("/api/translate/status")
+@admin_required
 def translate_status():
     """檢查翻譯引擎連通性（3 秒 timeout）。"""
-    _, err = _require_admin()
-    if err:
-        return err
     return jsonify(probe_llm_models(timeout=3.0))

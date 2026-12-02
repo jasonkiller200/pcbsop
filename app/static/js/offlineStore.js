@@ -51,6 +51,7 @@ export async function outboxRemove(id) {
 }
 
 /** 逐項同步 outbox 到伺服器（同一組 REST 端點 + client_uuid 冪等）。
+ * 支援 M1 現場捕捉（multipart）與 M3 工單步驟核對（純 JSON）。
  * 任一項失敗即停止（稍後重試；重傳不會重複寫入）。
  */
 export async function syncOutbox() {
@@ -58,12 +59,24 @@ export async function syncOutbox() {
   const items = (await outboxGetAll()).sort((a, b) =>
     String(a.createdAt).localeCompare(String(b.createdAt)));
   for (const item of items) {
-    const fd = new FormData();
-    fd.append("title", item.title);
-    fd.append("content", item.content || "");
-    if (item.photo) fd.append("photo", item.photo, item.photoName || "step.jpg");
-    fd.append("client_uuid", item.id);
-    const res = await fetch(`/api/sops/${item.sopId}/steps`, { method: "POST", body: fd });
+    let res;
+    if (item.kind === "workorder_check") {
+      res = await fetch(
+        `/api/work-orders/${item.workOrderId}/steps/${item.stepId}/check`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(item.payload),
+        }
+      );
+    } else {
+      const fd = new FormData();
+      fd.append("title", item.title);
+      fd.append("content", item.content || "");
+      if (item.photo) fd.append("photo", item.photo, item.photoName || "step.jpg");
+      fd.append("client_uuid", item.id);
+      res = await fetch(`/api/sops/${item.sopId}/steps`, { method: "POST", body: fd });
+    }
     if (!res.ok) break;
     await outboxRemove(item.id);
   }

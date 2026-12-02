@@ -1,8 +1,20 @@
-/** 主程式入口：登入態判斷 + 模式路由（M1：SOP 清單 / 現場捕捉）。 */
+/** 主程式入口：登入態判斷 + 模式路由（M1/M2 SOP 管理、M3 模式 C 裝配執行 + 雙語切換）。 */
 import { api } from "./api.js";
 import { state } from "./state.js";
 import { loadSops } from "./ui/sopList.js";
-import { openSop, showList, initOutbox, setOnReturnToList } from "./ui/fieldCapture.js";
+import {
+  initOutbox,
+  openSop,
+  setOnOutboxSynced,
+  setOnReturnToList,
+  showList,
+} from "./ui/fieldCapture.js";
+import {
+  enterChecklist,
+  refreshChecklistView,
+  resetChecklistState,
+} from "./ui/checklist.js";
+import { getLang, initLang, setLang, t } from "./ui/i18n.js";
 
 const loginView = document.getElementById("login-view");
 const appView = document.getElementById("app-view");
@@ -10,44 +22,120 @@ const loginForm = document.getElementById("login-form");
 const loginError = document.getElementById("login-error");
 const meDisplay = document.getElementById("me-display");
 const logoutBtn = document.getElementById("logout-btn");
+const topbarTitle = document.getElementById("topbar-title");
+const navSopBtn = document.getElementById("nav-sop-btn");
+const navChecklistBtn = document.getElementById("nav-checklist-btn");
+const langSwitcher = document.getElementById("lang-switcher");
+const checklistView = document.getElementById("checklist-view");
+
+const DEFAULT_TITLE = "PCB 鑽孔機裝配 SOP 系統";
+
+let adminWired = false;
+let currentMode = "sop"; // 'sop' | 'checklist'
+
+function syncLangButtons() {
+  const lang = getLang();
+  langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lang === lang);
+  });
+  if (currentMode === "checklist") {
+    topbarTitle.textContent = t("modeTitle");
+    logoutBtn.textContent = t("logout");
+    navSopBtn.textContent = t("navSop");
+    navChecklistBtn.textContent = t("navChecklist");
+  } else {
+    topbarTitle.textContent = DEFAULT_TITLE;
+    logoutBtn.textContent = "登出";
+    navSopBtn.textContent = "SOP 管理";
+    navChecklistBtn.textContent = "裝配執行";
+  }
+}
+
+langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setLang(btn.dataset.lang);
+  });
+});
+window.addEventListener("langchange", syncLangButtons);
 
 function showLogin() {
   loginView.classList.remove("hidden");
   appView.classList.add("hidden");
+  state.me = null;
+  resetChecklistState();
 }
 
-let entered = false;
+async function switchToChecklist() {
+  currentMode = "checklist";
+  document.getElementById("role-gate").classList.add("hidden");
+  document.getElementById("sop-list-view").classList.add("hidden");
+  document.getElementById("sop-detail-view").classList.add("hidden");
+  checklistView.classList.remove("hidden");
+  langSwitcher.classList.remove("hidden");
+  navSopBtn.classList.remove("active");
+  navChecklistBtn.classList.add("active");
+  syncLangButtons();
+  await enterChecklist();
+}
+
+async function switchToSopManager() {
+  currentMode = "sop";
+  checklistView.classList.add("hidden");
+  langSwitcher.classList.add("hidden");
+  navSopBtn.classList.add("active");
+  navChecklistBtn.classList.remove("active");
+  syncLangButtons();
+  await enterAdminSop();
+}
 
 async function showApp(me) {
   loginView.classList.add("hidden");
   appView.classList.remove("hidden");
   meDisplay.textContent = `${me.display_name || me.username}（${me.role}）`;
   state.me = me;
+
+  initLang(me.preferred_lang || "zh", me.id);
+  initOutbox();
+  setOnOutboxSynced(() => refreshChecklistView());
+
   if (me.role !== "admin") {
-    document.getElementById("role-gate").classList.remove("hidden");
-    document.getElementById("sop-list-view").classList.add("hidden");
-    document.getElementById("sop-detail-view").classList.add("hidden");
+    // operator 登入 → 直接進入模式 C（裝配執行）
+    navSopBtn.classList.add("hidden");
+    navChecklistBtn.classList.add("hidden");
+    await switchToChecklist();
     return;
   }
-  document.getElementById("role-gate").classList.add("hidden");
-  await enterApp();
+
+  // admin → 頂欄提供 SOP 管理 + 裝配執行切換入口
+  navSopBtn.classList.remove("hidden");
+  navChecklistBtn.classList.remove("hidden");
+  await switchToSopManager();
 }
 
-async function enterApp() {
-  if (entered) {
-    showList();
-    return;
-  }
-  entered = true;
+async function enterAdminSop() {
   const open = (id) => openSop(id).catch((e) => alert("無法開啟 SOP：" + e.message));
-  setOnReturnToList(() => {
-    loadSops(open).catch(() => {});
-  });
+  if (!adminWired) {
+    adminWired = true;
+    setOnReturnToList(() => {
+      loadSops(open).catch(() => {});
+    });
+    wireSopForm(open);
+  }
   await loadSops(open).catch((e) => alert("載入 SOP 清單失敗：" + e.message));
-  initOutbox();
-  wireSopForm(open);
   showList();
 }
+
+navSopBtn.addEventListener("click", () => {
+  if (state.me && state.me.role === "admin") {
+    switchToSopManager();
+  }
+});
+
+navChecklistBtn.addEventListener("click", () => {
+  if (state.me) {
+    switchToChecklist();
+  }
+});
 
 function wireSopForm(open) {
   const form = document.getElementById("new-sop-form");

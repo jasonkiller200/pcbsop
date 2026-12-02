@@ -71,12 +71,21 @@ def create_sop(db_path: str, title_zh: str, machine_model, created_by) -> int:
         return sop_id
 
 
-def list_sops(db_path: str):
+def list_sops(db_path: str, published_only: bool = False):
     with get_db(db_path) as conn:
-        rows = conn.execute(
-            "SELECT s.*, (SELECT COUNT(*) FROM sop_steps st WHERE st.revision_id = s.draft_revision_id) AS step_count "
-            "FROM sops s ORDER BY s.updated_at DESC"
-        ).fetchall()
+        if published_only:
+            rows = conn.execute(
+                "SELECT s.*, "
+                "(SELECT COUNT(*) FROM sop_steps st "
+                " JOIN sop_revisions r ON r.id = st.revision_id "
+                " WHERE r.sop_id = s.id AND r.revision = s.current_revision) AS step_count "
+                "FROM sops s WHERE s.current_revision > 0 ORDER BY s.updated_at DESC"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT s.*, (SELECT COUNT(*) FROM sop_steps st WHERE st.revision_id = s.draft_revision_id) AS step_count "
+                "FROM sops s ORDER BY s.updated_at DESC"
+            ).fetchall()
         return [dict(r) for r in rows]
 
 
@@ -446,6 +455,34 @@ def get_revision_detail(db_path: str, sop_id: int, revision: int):
         return {
             "sop": dict(sop_row),
             "revision": revision,
+            "note": rev_row["note"],
+            "created_at": rev_row["created_at"],
+            "steps": steps,
+        }
+
+
+def get_published_sop(db_path: str, sop_id: int):
+    """取得已發佈的最新修訂快照（未發佈回 None）。"""
+    with get_db(db_path) as conn:
+        sop_row = conn.execute("SELECT * FROM sops WHERE id = ?", (sop_id,)).fetchone()
+        if not sop_row or int(sop_row["current_revision"] or 0) <= 0:
+            return None
+        rev_num = int(sop_row["current_revision"])
+        rev_row = conn.execute(
+            "SELECT * FROM sop_revisions WHERE sop_id = ? AND revision = ?",
+            (sop_id, rev_num),
+        ).fetchone()
+        if not rev_row:
+            return None
+        rows = conn.execute(
+            "SELECT * FROM sop_steps WHERE revision_id = ? ORDER BY seq",
+            (rev_row["id"],),
+        ).fetchall()
+        steps = _attach_check_items(conn, [_step_dict(r) for r in rows])
+        return {
+            "sop": dict(sop_row),
+            "revision_id": rev_row["id"],
+            "revision": rev_num,
             "note": rev_row["note"],
             "created_at": rev_row["created_at"],
             "steps": steps,

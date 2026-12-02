@@ -71,7 +71,7 @@ def change_password(db_path: str, user_id: int, current: str, new_password: str)
 
 
 def update_user(db_path: str, user_id: int, display_name: str = None,
-                preferred_lang: str = None, role: str = None) -> bool:
+                preferred_lang: str = None, role: str = None, password: str = None) -> bool:
     if role is not None and role not in ("admin", "operator"):
         raise ValueError("role 必須是 admin 或 operator")
     if preferred_lang is not None and preferred_lang not in ("zh", "en"):
@@ -86,9 +86,43 @@ def update_user(db_path: str, user_id: int, display_name: str = None,
     if role is not None:
         sets.append("role = ?")
         args.append(role)
+    if password is not None:
+        sets.append("password_hash = ?")
+        args.append(generate_password_hash(password))
     if not sets:
         return False
     args.append(user_id)
     with get_db(db_path) as conn:
         cur = conn.execute(f"UPDATE users SET {', '.join(sets)} WHERE id = ?", args)
         return cur.rowcount > 0
+
+
+def list_users(db_path: str) -> list:
+    """列出所有使用者（不含 password_hash）。"""
+    with get_db(db_path) as conn:
+        rows = conn.execute(
+            "SELECT id, username, display_name, role, preferred_lang, created_at "
+            "FROM users ORDER BY id ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def delete_user(db_path: str, user_id: int):
+    """刪除使用者。回傳 (ok, status_code, error_message)。
+
+    若該使用者已有工單紀錄，回 (False, 409, '有工單紀錄，不可刪除')。
+    """
+    with get_db(db_path) as conn:
+        row = conn.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            return False, 404, "使用者不存在"
+        has_wo = conn.execute(
+            "SELECT 1 FROM work_orders WHERE operator_id = ? LIMIT 1", (user_id,)
+        ).fetchone()
+        if has_wo:
+            return False, 409, "有工單紀錄，不可刪除"
+        # 若曾建立修訂或 AI 對話，避免外鍵衝突
+        conn.execute("UPDATE sop_revisions SET created_by = NULL WHERE created_by = ?", (user_id,))
+        conn.execute("DELETE FROM ai_sessions WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        return True, 200, None

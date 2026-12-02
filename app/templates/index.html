@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/static/css/base.css">
   <link rel="stylesheet" href="/static/css/field.css">
   <link rel="stylesheet" href="/static/css/editor.css">
+  <link rel="stylesheet" href="/static/css/checklist.css">
 </head>
 <body>
   <!-- 登入畫面 -->
@@ -28,8 +29,14 @@
   <!-- 主畫面（M1–M4 模式掛載處） -->
   <div id="app-view" class="hidden">
     <header class="topbar">
-      <div class="topbar-title">PCB 鑽孔機裝配 SOP 系統</div>
+      <div id="topbar-title" class="topbar-title">PCB 鑽孔機裝配 SOP 系統</div>
       <div class="topbar-right">
+        <button type="button" id="nav-sop-btn" class="nav-btn hidden">SOP 管理</button>
+        <button type="button" id="nav-checklist-btn" class="nav-btn hidden">裝配執行</button>
+        <div id="lang-switcher" class="lang-switcher hidden">
+          <button type="button" class="lang-btn" data-lang="zh">中</button>
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+        </div>
         <span id="me-display"></span>
         <button id="logout-btn">登出</button>
       </div>
@@ -41,8 +48,11 @@
     </div>
 
     <div id="role-gate" class="view hidden">
-      <p class="empty-tip">目前版本只開放管理員使用。裝配者功能於 M3 上線。</p>
+      <p class="empty-tip">目前版本只開放管理員使用。</p>
     </div>
+
+    <!-- 模式 C：裝配執行（M3） -->
+    <section id="checklist-view" class="view checklist-view hidden"></section>
 
     <!-- SOP 清單 -->
     <section id="sop-list-view" class="view hidden">

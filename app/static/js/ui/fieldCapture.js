@@ -18,6 +18,8 @@ let currentSop = null;
 let toastTimer = null;
 let draggedStepId = null;
 let onReturnToList = null;
+let outboxWired = false;
+let onOutboxSynced = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,6 +45,8 @@ export function openLightbox(src) {
 function showView(id) {
   $("sop-list-view").classList.add("hidden");
   $("sop-detail-view").classList.add("hidden");
+  const cl = $("checklist-view");
+  if (cl) cl.classList.add("hidden");
   $(id).classList.remove("hidden");
 }
 
@@ -509,17 +513,26 @@ export function refreshOutboxBar() {
     .catch(() => {});
 }
 
+export function setOnOutboxSynced(fn) {
+  onOutboxSynced = fn;
+}
+
 export function initOutbox() {
-  $("outbox-sync-btn").addEventListener("click", async () => {
+  if (outboxWired) {
+    refreshOutboxBar();
+    return;
+  }
+  outboxWired = true;
+  const runSync = async () => {
     await syncOutbox();
     refreshOutboxBar();
     if (currentSop) await openSop(currentSop.id);
-  });
+    if (onOutboxSynced) await onOutboxSynced();
+  };
+  $("outbox-sync-btn").addEventListener("click", runSync);
   window.addEventListener("online", async () => {
     state.online = true;
-    await syncOutbox();
-    refreshOutboxBar();
-    if (currentSop) await openSop(currentSop.id);
+    await runSync();
   });
   window.addEventListener("offline", () => {
     state.online = false;
