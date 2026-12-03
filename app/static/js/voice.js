@@ -13,12 +13,22 @@ export function createDictation({ onInterim, onFinal, onState, onUnsupported } =
   let active = false;
   let finalText = "";
 
+  function detach(instance) {
+    if (!instance) return;
+    instance.onresult = null;
+    instance.onend = null;
+    instance.onerror = null;
+    try { instance.abort(); } catch { /* 忽略 */ }
+  }
+
   function create() {
-    rec = new SR();
-    rec.lang = "zh-TW";
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.onresult = (e) => {
+    const instance = new SR();
+    rec = instance;
+    instance.lang = "zh-TW";
+    instance.continuous = true;
+    instance.interimResults = true;
+    instance.onresult = (e) => {
+      if (rec !== instance || !active) return;
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
@@ -31,15 +41,17 @@ export function createDictation({ onInterim, onFinal, onState, onUnsupported } =
       }
       if (onInterim) onInterim(interim, finalText);
     };
-    rec.onend = () => {
+    instance.onend = () => {
+      if (rec !== instance) return;
       // continuous 聽寫 ~60 秒會自動斷：仍在啟用狀態就重啟
       if (active) {
-        try { rec.start(); } catch { /* 重複 start 忽略 */ }
+        try { instance.start(); } catch { /* 重複 start 忽略 */ }
       } else if (onState) {
         onState(false);
       }
     };
-    rec.onerror = (e) => {
+    instance.onerror = (e) => {
+      if (rec !== instance) return;
       if (e.error === "not-allowed") {
         active = false;
         if (onState) onState(false);
@@ -51,7 +63,10 @@ export function createDictation({ onInterim, onFinal, onState, onUnsupported } =
   return {
     supported: true,
     start() {
-      if (active) return;
+      if (active) {
+        detach(rec);
+        rec = null;
+      }
       active = true;
       finalText = "";
       create();
@@ -60,10 +75,18 @@ export function createDictation({ onInterim, onFinal, onState, onUnsupported } =
     },
     stop() {
       active = false;
-      if (rec) {
-        try { rec.stop(); } catch { /* 忽略 */ }
+      const old = rec;
+      rec = null;
+      if (old) {
+        old.onresult = null;
+        old.onend = null;
+        old.onerror = null;
+        try { old.stop(); } catch { /* 忽略 */ }
       }
       if (onState) onState(false);
+    },
+    isActive() {
+      return active;
     },
     getFinalText() {
       return finalText;

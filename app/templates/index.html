@@ -162,13 +162,17 @@
               <img id="capture-photo-preview" class="photo-preview hidden" data-i18n-alt="capturePhotoAlt" alt="預覽">
               <button type="button" id="capture-photo-remove" class="btn-ghost hidden" data-i18n="capturePhotoRemove">移除照片</button>
             </div>
-            <input id="capture-title" class="capture-title" data-i18n-placeholder="captureTitlePlaceholder" placeholder="步驟標題（例：安裝主軸軸承）" required>
-            <div class="voice-row">
-              <button type="button" id="voice-btn" class="voice-btn"><span data-icon="mic" data-size="16"></span><span data-i18n="voiceStartBtn">開始語音輸入</span></button>
-              <span id="voice-status" class="muted"></span>
+            <div class="capture-input-row">
+              <button type="button" id="voice-title-btn" class="voice-icon-btn" title="語音輸入步驟標題" aria-label="語音輸入步驟標題"><span data-icon="mic" data-size="18"></span></button>
+              <input id="capture-title" class="capture-title" data-i18n-placeholder="captureTitlePlaceholder" placeholder="步驟標題（例：安裝主軸軸承）" required>
+            </div>
+            <div id="voice-title-interim" class="voice-interim hidden"></div>
+            <div class="capture-input-row">
+              <button type="button" id="voice-btn" class="voice-icon-btn" title="開始語音輸入" aria-label="開始語音輸入"><span data-icon="mic" data-size="18"></span></button>
+              <textarea id="capture-content" rows="4" data-i18n-placeholder="captureContentPlaceholder" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
             </div>
             <div id="voice-interim" class="voice-interim hidden"></div>
-            <textarea id="capture-content" rows="4" data-i18n-placeholder="captureContentPlaceholder" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
+            <span id="voice-status" class="voice-status muted hidden"></span>
             <div class="form-actions">
               <button type="submit" class="btn-primary" data-i18n="saveStepBtn">儲存步驟</button>
             </div>

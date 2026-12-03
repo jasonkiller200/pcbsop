@@ -17,6 +17,8 @@ import { confirmModal, promptModal } from "./modal.js";
 import { getLang, pickLang, t } from "./i18n.js";
 
 let dictation = null;
+let voiceTarget = null; // 'title' | 'content' | null
+let voiceBaseText = "";
 let currentPhoto = null;
 let currentSop = null;
 let toastTimer = null;
@@ -73,7 +75,7 @@ function showView(id) {
 }
 
 export function showList() {
-  if (dictation && $("voice-btn").classList.contains("voice-active")) dictation.stop();
+  if (dictation && dictation.isActive && dictation.isActive()) dictation.stop();
   closeRevisionPanel();
   exitRevisionReadonly();
   $("sop-meta-form").classList.add("hidden");
@@ -510,39 +512,110 @@ $("translate-all-btn").addEventListener("click", async () => {
   }
 });
 
-// M1 語音輸入
-function initVoice() {
-  const btn = $("voice-btn");
+// M1 語音輸入（步驟標題與步驟說明各自獨立按鈕，共用單一互斥麥克風引擎）
+function syncVoiceButtonsUi() {
+  const titleBtn = $("voice-title-btn");
+  const contentBtn = $("voice-btn");
   const status = $("voice-status");
-  const interimEl = $("voice-interim");
-  const content = $("capture-content");
+  const titleActive = voiceTarget === "title";
+  const contentActive = voiceTarget === "content";
+
+  if (titleBtn) {
+    const label = titleActive ? t("voiceTitleStop") : t("voiceTitleStart");
+    titleBtn.innerHTML = icon(titleActive ? "square" : "mic", 18);
+    titleBtn.classList.toggle("voice-active", titleActive);
+    titleBtn.title = label;
+    titleBtn.setAttribute("aria-label", label);
+    titleBtn.setAttribute("aria-pressed", titleActive ? "true" : "false");
+  }
+  if (contentBtn) {
+    const label = contentActive ? t("voiceStopBtn") : t("voiceStartBtn");
+    contentBtn.innerHTML = icon(contentActive ? "square" : "mic", 18);
+    contentBtn.classList.toggle("voice-active", contentActive);
+    contentBtn.title = label;
+    contentBtn.setAttribute("aria-label", label);
+    contentBtn.setAttribute("aria-pressed", contentActive ? "true" : "false");
+  }
+  if (status) {
+    let statusText = "";
+    if (contentBtn && contentBtn.disabled) statusText = t("voiceUnsupported");
+    else if (voiceTarget) statusText = t("voiceListening");
+    status.textContent = statusText;
+    status.classList.toggle("hidden", !statusText);
+  }
+}
+
+function combineVoiceText(base, spoken, target) {
+  const cleanSpoken = (spoken || "").trim();
+  if (!cleanSpoken) return base;
+  if (!base) return cleanSpoken;
+  const sep = target === "title" ? " " : (/\s$/.test(base) ? "" : " ");
+  return `${base}${sep}${cleanSpoken}`;
+}
+
+function initVoice() {
+  const titleBtn = $("voice-title-btn");
+  const contentBtn = $("voice-btn");
+  const status = $("voice-status");
+  const titleInterimEl = $("voice-title-interim");
+  const contentInterimEl = $("voice-interim");
+  const titleInput = $("capture-title");
+  const contentInput = $("capture-content");
+
+  const getTargetInput = () => (voiceTarget === "title" ? titleInput : contentInput);
+  const getTargetInterim = () => (voiceTarget === "title" ? titleInterimEl : contentInterimEl);
+
   dictation = createDictation({
     onState: (on) => {
-      btn.innerHTML = `${icon(on ? "square" : "mic", 16)}<span>${escapeHtml(on ? t("voiceStopBtn") : t("voiceStartBtn"))}</span>`;
-      btn.classList.toggle("voice-active", on);
-      status.textContent = on ? t("voiceListening") : "";
-      if (!on) interimEl.classList.add("hidden");
+      if (!on) {
+        voiceTarget = null;
+        titleInterimEl.classList.add("hidden");
+        contentInterimEl.classList.add("hidden");
+      }
+      syncVoiceButtonsUi();
     },
     onInterim: (interim, final) => {
-      interimEl.textContent = interim;
-      interimEl.classList.remove("hidden");
-      content.value = final;
+      if (!voiceTarget) return;
+      const inp = getTargetInput();
+      const interimEl = getTargetInterim();
+      const otherInterim = voiceTarget === "title" ? contentInterimEl : titleInterimEl;
+      otherInterim.classList.add("hidden");
+      if (interim) {
+        interimEl.textContent = interim;
+        interimEl.classList.remove("hidden");
+      } else {
+        interimEl.classList.add("hidden");
+      }
+      if (final) {
+        inp.value = combineVoiceText(voiceBaseText, final, voiceTarget);
+      }
     },
     onFinal: (final) => {
-      content.value = final;
+      if (!voiceTarget) return;
+      const inp = getTargetInput();
+      inp.value = combineVoiceText(voiceBaseText, final, voiceTarget);
     },
     onUnsupported: () => {
       status.textContent = t("voiceUnsupported");
-      btn.disabled = true;
+      if (titleBtn) titleBtn.disabled = true;
+      if (contentBtn) contentBtn.disabled = true;
     },
   });
-  btn.addEventListener("click", () => {
-    if (btn.classList.contains("voice-active")) {
+
+  const toggleTarget = (target) => {
+    if (!dictation || !dictation.supported) return;
+    if (voiceTarget === target) {
       dictation.stop();
-    } else {
-      dictation.start();
+      return;
     }
-  });
+    voiceTarget = target;
+    voiceBaseText = (target === "title" ? titleInput.value : contentInput.value).trim();
+    dictation.start();
+  };
+
+  if (titleBtn) titleBtn.addEventListener("click", () => toggleTarget("title"));
+  if (contentBtn) contentBtn.addEventListener("click", () => toggleTarget("content"));
+  syncVoiceButtonsUi();
 }
 
 // M1 照片
@@ -618,6 +691,7 @@ $("capture-form").addEventListener("submit", async (e) => {
   currentPhoto = null;
   photoPreview.classList.add("hidden");
   photoRemove.classList.add("hidden");
+  $("voice-title-interim").classList.add("hidden");
   $("voice-interim").classList.add("hidden");
   if (createdStep && createdStep.id) {
     state.selectedStepId = createdStep.id;
@@ -681,16 +755,7 @@ window.addEventListener("langchange", () => {
     onOpenLightbox: openLightbox,
     showToast,
   });
-  const voiceBtn = $("voice-btn");
-  const voiceStatus = $("voice-status");
-  if (voiceBtn) {
-    const isListening = voiceBtn.classList.contains("voice-active");
-    voiceBtn.innerHTML = `${icon(isListening ? "square" : "mic", 16)}<span>${escapeHtml(isListening ? t("voiceStopBtn") : t("voiceStartBtn"))}</span>`;
-    if (voiceStatus) {
-      if (voiceBtn.disabled) voiceStatus.textContent = t("voiceUnsupported");
-      else if (isListening) voiceStatus.textContent = t("voiceListening");
-    }
-  }
+  syncVoiceButtonsUi();
 });
 
 // 燈箱關閉 / 返回
