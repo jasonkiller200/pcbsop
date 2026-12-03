@@ -13,6 +13,7 @@ import {
   toggleRevisionPanel,
 } from "./revisions.js";
 import { openAiDrawer } from "./aiAssistant.js";
+import { confirmModal, promptModal } from "./modal.js";
 import { getLang, pickLang, t } from "./i18n.js";
 
 let dictation = null;
@@ -43,9 +44,24 @@ export function showToast(msg, isError = false) {
   toastTimer = setTimeout(() => el.classList.add("hidden"), 3500);
 }
 
+let lightboxPrevFocus = null;
+
 export function openLightbox(src) {
+  lightboxPrevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   $("lightbox-img").src = src;
   $("lightbox").classList.remove("hidden");
+  const closeBtn = $("lightbox-close");
+  if (closeBtn) closeBtn.focus();
+}
+
+function closeLightbox() {
+  const lb = $("lightbox");
+  if (!lb || lb.classList.contains("hidden")) return;
+  lb.classList.add("hidden");
+  if (lightboxPrevFocus && document.contains(lightboxPrevFocus)) {
+    lightboxPrevFocus.focus();
+  }
+  lightboxPrevFocus = null;
 }
 
 function showView(id) {
@@ -246,6 +262,7 @@ function renderSteps() {
     const item = document.createElement("div");
     item.className = "step-item" + (st.id === state.selectedStepId ? " active" : "");
     item.draggable = true;
+    item.tabIndex = 0;
     item.dataset.id = String(st.id);
 
     const photos = (st.photo_names || [])
@@ -273,10 +290,17 @@ function renderSteps() {
       </div>
       ${photos ? `<div class="step-photos">${photos}</div>` : ""}`;
 
-    // 點選載入右側編輯器
+    // 點選／鍵盤載入右側編輯器
     item.addEventListener("click", (e) => {
       if (e.target.closest(".step-item-actions") || e.target.closest(".step-thumb-sm")) return;
       selectStep(st.id);
+    });
+    item.addEventListener("keydown", (e) => {
+      if (e.target !== item) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectStep(st.id);
+      }
     });
 
     // HTML5 拖曳排序
@@ -332,7 +356,14 @@ function renderSteps() {
   list.querySelectorAll(".step-del").forEach((b) =>
     b.addEventListener("click", async (e) => {
       e.stopPropagation();
-      if (!confirm(t("confirmDeleteStep"))) return;
+      const ok = await confirmModal({
+        title: t("deleteStepTitle"),
+        message: t("confirmDeleteStep"),
+        confirmText: t("confirmDeleteBtn"),
+        cancelText: t("cancel"),
+        danger: true,
+      });
+      if (!ok) return;
       try {
         await api(`/api/steps/${b.dataset.id}`, { method: "DELETE" });
         if (state.selectedStepId === Number(b.dataset.id)) {
@@ -413,7 +444,14 @@ $("sop-meta-form").addEventListener("submit", async (e) => {
 // 發佈
 $("publish-btn").addEventListener("click", async () => {
   if (!currentSop) return;
-  const note = prompt(t("publishPrompt"), "");
+  const note = await promptModal({
+    title: t("publishBtn"),
+    message: t("publishPrompt"),
+    placeholder: t("publishNotePlaceholder"),
+    defaultValue: "",
+    confirmText: t("publishBtn"),
+    cancelText: t("cancel"),
+  });
   if (note === null) return; // 使用者取消
   const btn = $("publish-btn");
   const activeStep = (state.steps || []).find((s) => s.id === state.selectedStepId);
@@ -656,8 +694,11 @@ window.addEventListener("langchange", () => {
 });
 
 // 燈箱關閉 / 返回
-$("lightbox-close").addEventListener("click", () => $("lightbox").classList.add("hidden"));
+$("lightbox-close").addEventListener("click", closeLightbox);
 $("lightbox").addEventListener("click", (e) => {
-  if (e.target.id === "lightbox") $("lightbox").classList.add("hidden");
+  if (e.target.id === "lightbox") closeLightbox();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeLightbox();
 });
 $("back-btn").addEventListener("click", showList);

@@ -6,6 +6,7 @@ import { outboxAdd, uuid } from "../offlineStore.js";
 import { escapeHtml } from "./sopList.js";
 import { openLightbox, refreshOutboxBar, showToast } from "./fieldCapture.js";
 import { openAiDrawer } from "./aiAssistant.js";
+import { confirmModal } from "./modal.js";
 import { pickLang, t } from "./i18n.js";
 
 const viewEl = () => document.getElementById("checklist-view");
@@ -90,22 +91,27 @@ function isOutOfRange(ci, valStr) {
   return num < Number(ci.min_value) || num > Number(ci.max_value);
 }
 
-function isStepFormValid(step, draft) {
+function countMissingRequired(step, draft) {
+  let missing = 0;
   for (const ci of step.check_items || []) {
     const val = (draft.values[ci.id] ?? "").trim();
     if (ci.type === "photo") {
       const hasPhoto = Boolean(draft.photos[ci.id] || val);
-      if (ci.required && !hasPhoto) return false;
+      if (ci.required && !hasPhoto) missing++;
     } else if (ci.type === "number") {
-      if (ci.required && val === "") return false;
-      if (val !== "" && Number.isNaN(Number(val))) return false;
+      if (ci.required && val === "") missing++;
+      else if (val !== "" && Number.isNaN(Number(val))) missing++;
     } else if (ci.type === "bool") {
-      if (ci.required && val !== "1" && val !== "0") return false;
+      if (ci.required && val !== "1" && val !== "0") missing++;
     } else {
-      if (ci.required && val === "") return false;
+      if (ci.required && val === "") missing++;
     }
   }
-  return true;
+  return missing;
+}
+
+function isStepFormValid(step, draft) {
+  return countMissingRequired(step, draft) === 0;
 }
 
 function renderToleranceHint(ci) {
@@ -262,7 +268,7 @@ function renderListView() {
             state.me &&
             (state.me.role === "admin" || state.me.id === wo.operator_id);
           return `
-            <div class="wo-card" data-wo-id="${wo.id}">
+            <div class="wo-card" data-wo-id="${wo.id}" role="button" tabindex="0">
               <div class="wo-card-main">
                 <div class="wo-card-top">
                   <span class="wo-id-tag">#${wo.id}</span>
@@ -351,11 +357,18 @@ function renderListView() {
     })
   );
 
-  el.querySelectorAll(".wo-card").forEach((card) =>
+  el.querySelectorAll(".wo-card").forEach((card) => {
     card.addEventListener("click", async () => {
       await openWorkOrderDetail(Number(card.dataset.woId));
-    })
-  );
+    });
+    card.addEventListener("keydown", async (e) => {
+      if (e.target !== card) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        await openWorkOrderDetail(Number(card.dataset.woId));
+      }
+    });
+  });
 }
 
 async function openWorkOrderExec(woId) {
@@ -479,10 +492,12 @@ function renderExecView() {
                   <div class="num-input-row">
                     <input type="number" step="any" class="check-input ci-num-input${oor ? " out-of-range" : ""}"
                            data-ci-id="${ci.id}" value="${escapeHtml(curVal)}"
+                           aria-invalid="${oor ? "true" : "false"}"
+                           aria-describedby="ng-warn-${ci.id}"
                            placeholder="${escapeHtml(t("numberPlaceholder"))}">
                     ${ci.unit ? `<span class="unit-tag">${escapeHtml(ci.unit)}</span>` : ""}
                   </div>
-                  <div class="ng-inline-warn${oor ? "" : " hidden"}" data-ng-warn="${ci.id}">${escapeHtml(t("outOfRangeWarn"))}</div>
+                  <div id="ng-warn-${ci.id}" class="ng-inline-warn${oor ? "" : " hidden"}" data-ng-warn="${ci.id}" role="alert">${escapeHtml(t("outOfRangeWarn"))}</div>
                 </div>`;
             }
 
@@ -555,8 +570,10 @@ function renderExecView() {
         </div>`
       : "";
 
-    const validNow = isStepFormValid(step, draft);
+    const missingCount = countMissingRequired(step, draft);
+    const validNow = missingCount === 0;
     const btnText = step.status === "checked" ? t("recheckStep") : t("completeStep");
+    const missingHintHtml = `<p id="step-missing-hint" class="step-missing-hint${missingCount > 0 ? "" : " hidden"}" aria-live="polite">${missingCount > 0 ? escapeHtml(t("missingCheckHint", { count: missingCount })) : ""}</p>`;
 
     stepCardHtml = `
       <div class="exec-step-card">
@@ -575,6 +592,7 @@ function renderExecView() {
           <h4>${escapeHtml(t("checkSectionTitle"))}</h4>
           ${checkFieldsHtml}
           ${extraPhotoHtml}
+          ${missingHintHtml}
           <button type="button" id="complete-step-btn" class="complete-step-btn" ${validNow ? "" : "disabled"}>${escapeHtml(btnText)}</button>
         </div>
       </div>`;
@@ -671,11 +689,17 @@ function renderExecView() {
   // 核對區表單綁定
   if (step && draft) {
     const submitBtn = el.querySelector("#complete-step-btn");
+    const missingHintEl = el.querySelector("#step-missing-hint");
     const syncSubmitDisabled = () => {
-      if (submitBtn) submitBtn.disabled = !isStepFormValid(step, draft);
+      const missing = countMissingRequired(step, draft);
+      if (submitBtn) submitBtn.disabled = missing > 0;
+      if (missingHintEl) {
+        missingHintEl.textContent = missing > 0 ? t("missingCheckHint", { count: missing }) : "";
+        missingHintEl.classList.toggle("hidden", missing === 0);
+      }
     };
 
-    // number 即時容差判定（input 事件紅框警示）
+    // number 即時容差判定（input 事件紅框警示 + aria-invalid）
     el.querySelectorAll(".ci-num-input").forEach((inp) => {
       const cid = Number(inp.dataset.ciId);
       const ci = (step.check_items || []).find((c) => c.id === cid);
@@ -683,6 +707,7 @@ function renderExecView() {
         draft.values[cid] = inp.value;
         const oor = ci ? isOutOfRange(ci, inp.value.trim()) : false;
         inp.classList.toggle("out-of-range", oor);
+        inp.setAttribute("aria-invalid", oor ? "true" : "false");
         const warnEl = el.querySelector(`[data-ng-warn="${cid}"]`);
         if (warnEl) warnEl.classList.toggle("hidden", !oor);
         syncSubmitDisabled();
@@ -856,7 +881,14 @@ function renderExecView() {
   // 結案按鈕（全部完成後）
   async function submitComplete(result, noteText) {
     const okMsg = result === "passed" ? t("confirmPass") : t("confirmFail");
-    if (!confirm(okMsg)) return;
+    const confirmed = await confirmModal({
+      title: t("completeSectionTitle"),
+      message: okMsg,
+      confirmText: result === "passed" ? t("status_passed") : t("status_failed"),
+      cancelText: t("cancel"),
+      danger: result !== "passed",
+    });
+    if (!confirmed) return;
     try {
       activeWo = await api(`/api/work-orders/${activeWo.id}/complete`, {
         method: "POST",

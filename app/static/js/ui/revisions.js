@@ -44,7 +44,7 @@ export async function toggleRevisionPanel(sopId, { onSelectRevision, showToast }
       const rows = revs.map((r) => {
         const dt = (r.created_at || "").slice(0, 16).replace("T", " ");
         return `
-          <div class="revision-row" data-rev="${r.revision}">
+          <div class="revision-row" data-rev="${r.revision}" role="button" tabindex="0">
             <span class="revision-tag">v${r.revision}</span>
             <span class="revision-note">${escapeHtml(r.note || t("revisionNoNote"))}</span>
             <span class="revision-meta">${escapeHtml(r.created_by_name || "")} ・ ${escapeHtml(dt)}</span>
@@ -59,12 +59,19 @@ export async function toggleRevisionPanel(sopId, { onSelectRevision, showToast }
     }
     const closeBtn = panel.querySelector("#rev-panel-close");
     if (closeBtn) closeBtn.addEventListener("click", closeRevisionPanel);
-    panel.querySelectorAll(".revision-row").forEach((row) =>
-      row.addEventListener("click", () => {
+    panel.querySelectorAll(".revision-row").forEach((row) => {
+      const openRev = () => {
         const rev = Number(row.dataset.rev);
         if (onSelectRevision) onSelectRevision(rev);
-      })
-    );
+      };
+      row.addEventListener("click", openRev);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openRev();
+        }
+      });
+    });
   } catch (err) {
     panel.classList.add("hidden");
     if (showToast) showToast(t("revisionsLoadFailed", { msg: err.message }), true);

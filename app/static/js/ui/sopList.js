@@ -35,6 +35,8 @@ export function renderSopList(sops, onOpen) {
   for (const s of lastSops) {
     const card = document.createElement("div");
     card.className = "sop-card";
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
     const sub = [
       s.machine_model ? escapeHtml(s.machine_model) : null,
       escapeHtml(t("sopStepsCount", { count: s.step_count || 0 })),
@@ -50,6 +52,12 @@ export function renderSopList(sops, onOpen) {
       <span class="badge">${escapeHtml(badgeText)}</span>`;
     card.addEventListener("click", () => {
       if (lastOnOpen) lastOnOpen(s.id);
+    });
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (lastOnOpen) lastOnOpen(s.id);
+      }
     });
     el.appendChild(card);
   }

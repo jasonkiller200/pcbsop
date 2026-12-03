@@ -12,6 +12,7 @@ let messages = [];
 let loadingHistory = false;
 let sending = false;
 let wiredLang = false;
+let previousFocus = null;
 
 function ensureDrawer() {
   if (drawerEl) return drawerEl;
@@ -164,6 +165,7 @@ async function handleSend() {
 
 export async function openAiDrawer(sopCtx) {
   if (!sopCtx || !sopCtx.id) return;
+  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const el = ensureDrawer();
   currentSopCtx = {
     id: sopCtx.id,
@@ -200,5 +202,10 @@ export async function openAiDrawer(sopCtx) {
 }
 
 export function closeAiDrawer() {
-  if (drawerEl) drawerEl.classList.add("hidden");
+  if (!drawerEl || drawerEl.classList.contains("hidden")) return;
+  drawerEl.classList.add("hidden");
+  if (previousFocus && document.contains(previousFocus)) {
+    previousFocus.focus();
+  }
+  previousFocus = null;
 }
