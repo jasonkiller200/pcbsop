@@ -36,15 +36,32 @@
 DB 現況：0 SOP、0 工單、僅 ralf（admin）帳號。
 `backups/` 有 2 份備份 zip（正常備份功能產出，保留）。
 
+## Tailscale + HTTPS PWA（2026-12-03 夜）
+- **Tailscale**：筆電 `desktop-efqe3rp` = 100.92.1.83（MagicDNS: desktop-efqe3rp.tail9889a7.ts.net）；
+  手機 `s21-ultra` = 100.77.195.101。防火牆規則：PCBSOP 8600 Tailnet（remoteip=100.64.0.0/10）+ PCBSOP 8600 LAN（private）。
+- **HTTPS（mkcert）**：winget FiloSottile.mkcert；`mkcert -install` 把 Root CA 裝進 Windows trust store
+  （CAROOT: C:\Users\jason\AppData\Local\mkcert）。Server 憑證 `certs/server.pem + server.key`
+  （SAN: localhost、127.0.0.1、100.92.1.83、MagicDNS、192.168.50.171、172.16.10.159；2029-03-03 到期；certs/ 已入 .gitignore）。
+  `run.py` 有 cert+key 時用 werkzeug ssl_context（waitress 不支援 TLS）；無 cert 退回 waitress（http，公司內網用）。
+  注意：openssl 自製 CA 若缺 keyUsage，Python 3.13+ 嚴格驗證會拒——用 mkcert（agy 建議）。
+- **PWA 可安裝**：`tools/make_pwa_icons.py` 產生 192/512/maskable/apple PNG（app/static/icons/），manifest 已含。
+- **手機 CA 下載**：https://100.92.1.83:8600/media/rootCA.crt
+- **手機安裝步驟**（Android 11+）：
+  1. 下載 rootCA.crt
+  2. 設定 → 安全性與隱私 → 更多安全性設定 → 加密與憑證 → 安裝憑證 →「CA 憑證」
+  3. 徹底關閉 Chrome 再重開（CA 才生效）
+  4. 開 https://100.92.1.83:8600 → 選單 → 安裝應用程式（內網會裝成本地獨立視窗 PWA 而非 WebAPK，功能完整）
+
 ## 如何啟動
 ```
 cd D:\ai_develop\pcbsop
-.venv\Scripts\python.exe run.py        # 本機：http://127.0.0.1:8600
+.venv\Scripts\python.exe run.py        # 本機：https://127.0.0.1:8600（mkcert TLS）
 # 公司桌機部屬：service.ps1 install（開機自啟、無視窗、server.log）
 ```
-- LAN：http://192.168.50.171:8600（筆電）；公司桌機 IP 依該機設定
+- LAN：https://<筆電 LAN IP>:8600（目前 172.16.10.159）；公司桌機 IP 依該機設定（無 cert → http/waitress）
+- Tailscale：https://100.92.1.83:8600（或 MagicDNS 網域）——任何網路皆可達
 - 帳號：`ralf`（admin），初始密碼在 `config.py` 的 `DEFAULT_ADMIN_PASSWORD`
-- 手機 PWA：連同一 Wi-Fi，瀏覽器開上述地址，加到主畫面（Android）
+- 手機 PWA：先裝 CA（見上方「Tailscale + HTTPS PWA」）→ 開 https://100.92.1.83:8600 → 選單 → 安裝應用程式
 - 離線：模式 C 步驟核對會存手機 outbox，重連自動同步（client_uuid 去重）
 
 ## 翻譯引擎

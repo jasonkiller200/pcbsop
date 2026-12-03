@@ -50,7 +50,13 @@ def test_manifest_and_icon(client):
     assert data["start_url"] == "/"
     assert data["display"] == "standalone"
     assert data["theme_color"]
-    assert data["icons"] and data["icons"][0]["src"] == "/static/icon.svg"
+    icons = data["icons"]
+    srcs = [i["src"] for i in icons]
+    # 可安裝 PWA：192/512 PNG 列在最前（Chrome 要求），含 maskable，SVG 保留
+    assert icons[0]["src"] == "/static/icons/icon-192.png"
+    assert "/static/icons/icon-512.png" in srcs
+    assert any(i.get("purpose") == "maskable" for i in icons)
+    assert "/static/icon.svg" in srcs
 
     icon_resp = client.get("/static/icon.svg")
     assert icon_resp.status_code == 200

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     PCB 鑽孔機裝配 SOP 系統 - 背景服務與開機自動啟動管理器 (service.ps1)
 
@@ -28,6 +28,11 @@ $LogFile    = Join-Path $ProjectDir "server.log"
 $Port       = 8600
 $WatchInterval = 15   # watchdog 檢查間隔（秒）
 
+# 啟動前等待相依埠（8599/moto）先 listen，確保 8600 排在 8599 之後啟動；0 = 不等待
+$WaitForPort    = 8599
+$WaitTimeoutSec = 120  # 最長等待秒數（超時後照常啟動，避免永久卡住）
+$WaitPollSec    = 2    # 等待輪詢間隔（秒）
+
 $RunRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $RegName    = "PcbSopService"
 $TaskName   = "PcbSopService"
@@ -47,6 +52,29 @@ function Get-LanIp {
         Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
         Select-Object -First 1 -ExpandProperty IPAddress
     return $ip
+}
+
+function Test-PortListening {
+    param([int]$TestPort)
+    $conn = Get-NetTCPConnection -LocalPort $TestPort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    return ($null -ne $conn)
+}
+
+function Wait-ForDependencyPort {
+    # 等待相依埠（例如 8599/moto）listen 之後才啟動，確保本服務排在它後面
+    if (-not $WaitForPort) { return }
+    if (Test-PortListening $WaitForPort) { return }
+    Write-Host "[WAIT] Port $WaitForPort (dependency) not listening; waiting up to ${WaitTimeoutSec}s before starting..." -ForegroundColor Yellow
+    $elapsed = 0
+    while ($elapsed -lt $WaitTimeoutSec) {
+        Start-Sleep -Seconds $WaitPollSec
+        $elapsed += $WaitPollSec
+        if (Test-PortListening $WaitForPort) {
+            Write-Host "[WAIT] Port $WaitForPort listening after ${elapsed}s; starting now." -ForegroundColor Green
+            return
+        }
+    }
+    Write-Host "[WARN] Port $WaitForPort still not listening after ${WaitTimeoutSec}s; starting anyway." -ForegroundColor Yellow
 }
 
 function Get-WatchdogProcess {
@@ -92,6 +120,7 @@ function Start-PcbSopService {
         Write-Host "[OK] PcbSop service is already running (PID: $($existing.Id), Port: $Port)" -ForegroundColor Green
         return
     }
+    Wait-ForDependencyPort
     if (-not (Test-Path $PythonwExe)) {
         throw "Virtualenv pythonw.exe not found: $PythonwExe"
     }

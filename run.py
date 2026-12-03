@@ -38,6 +38,14 @@ def _is_port_in_use(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def _ssl_config():
+    """憑證就緒時回傳 (certfile, keyfile)，否則 None（自動退回純 HTTP）。"""
+    from config import SSL_CERTFILE, SSL_KEYFILE
+    if SSL_CERTFILE and SSL_KEYFILE and os.path.exists(SSL_CERTFILE) and os.path.exists(SSL_KEYFILE):
+        return SSL_CERTFILE, SSL_KEYFILE
+    return None
+
+
 app = create_app()
 
 if __name__ == "__main__":
@@ -56,16 +64,25 @@ if __name__ == "__main__":
     except OSError:
         pass
 
-    logging.info("PCB 鑽孔機裝配 SOP 系統啟動：http://localhost:%d (LAN: 0.0.0.0:%d, PID=%d)", port, port, os.getpid())
+    ssl = _ssl_config()
+    scheme = "https" if ssl else "http"
+
+    logging.info("PCB 鑽孔機裝配 SOP 系統啟動：%s://localhost:%d (LAN: 0.0.0.0:%d, PID=%d)", scheme, port, port, os.getpid())
     try:
-        print(f"[PcbSop] Server running on http://localhost:{port} (0.0.0.0:{port})")
+        print(f"[PcbSop] Server running on {scheme}://localhost:{port} (0.0.0.0:{port})")
     except Exception:
         pass
 
     if debug:
         # 除錯模式：Flask 開發伺服器（含 reloader，僅供開發，不建議長期運行）
-        app.run(host=host, port=port, debug=debug, threaded=True)
+        app.run(host=host, port=port, debug=debug, threaded=True,
+                ssl_context=ssl if ssl else None)
     else:
-        # 生產模式：waitress 多執行緒 WSGI 伺服器（Flask dev server 不適合長期生產運行）
-        from waitress import serve
-        serve(app, host=host, port=port, threads=8)
+        if ssl:
+            # waitress 不支援 TLS；HTTPS 走 werkzeug 內建 ssl_context（本專案用量小，可接受）
+            app.run(host=host, port=port, debug=False, use_reloader=False,
+                    threaded=True, ssl_context=ssl)
+        else:
+            # 生產模式：waitress 多執行緒 WSGI 伺服器（Flask dev server 不適合長期生產運行）
+            from waitress import serve
+            serve(app, host=host, port=port, threads=8)

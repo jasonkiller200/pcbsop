@@ -7,4 +7,5 @@ backups/
 server.log
 server.pid
 .secret_key
+certs/
 .pytest_cache/

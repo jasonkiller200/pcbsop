@@ -17,7 +17,7 @@ STATIC_DIR = os.path.join(APP_DIR, "static")
 INDEX_TEMPLATE = os.path.join(APP_DIR, "templates", "index.html")
 SW_TEMPLATE = os.path.join(STATIC_DIR, "sw.js")
 MANIFEST_FILE = os.path.join(STATIC_DIR, "manifest.webmanifest")
-PRECACHE_DIRS = ("css", "js")
+PRECACHE_DIRS = ("css", "js", "icons")
 
 
 def _shell_files() -> list:
