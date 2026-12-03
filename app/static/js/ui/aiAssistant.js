@@ -1,5 +1,6 @@
 /** M4 AI 裝配助手右側抽屜（對接本機 vLLM：/api/ai/sessions）。 */
 import { api } from "../api.js";
+import { icon } from "../icons.js";
 import { escapeHtml } from "./sopList.js";
 import { pickLang, t } from "./i18n.js";
 import { showToast } from "./fieldCapture.js";
@@ -24,7 +25,7 @@ function ensureDrawer() {
           <h3 id="ai-drawer-title"></h3>
           <div id="ai-drawer-sop-sub" class="ai-drawer-sop-sub"></div>
         </div>
-        <button type="button" id="ai-drawer-close" class="ai-drawer-close" aria-label="Close">✕</button>
+        <button type="button" id="ai-drawer-close" class="ai-drawer-close" aria-label="Close">${icon("x", 16)}</button>
       </div>
       <div id="ai-chat-body" class="ai-chat-body"></div>
       <form id="ai-input-form" class="ai-input-bar">
@@ -72,8 +73,10 @@ function ensureDrawer() {
 
 function renderDrawerChrome() {
   if (!drawerEl) return;
-  drawerEl.querySelector("#ai-drawer-title").textContent = `🤖 ${t("aiAssistant")}`;
-  drawerEl.querySelector("#ai-drawer-close").title = t("aiClose");
+  drawerEl.querySelector("#ai-drawer-title").innerHTML = `${icon("bot", 18)}<span>${escapeHtml(t("aiAssistant"))}</span>`;
+  const closeBtn = drawerEl.querySelector("#ai-drawer-close");
+  closeBtn.title = t("aiClose");
+  closeBtn.setAttribute("aria-label", t("aiClose"));
   const subEl = drawerEl.querySelector("#ai-drawer-sop-sub");
   if (currentSopCtx) {
     const title = pickLang(currentSopCtx, "title");

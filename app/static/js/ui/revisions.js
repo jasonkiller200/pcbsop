@@ -1,5 +1,6 @@
 /** M2 修訂歷史面板與已發佈版本唯讀檢視（M4：全模式 i18n + 列印工作指示單）。 */
 import { api } from "../api.js";
+import { icon } from "../icons.js";
 import { escapeHtml } from "./sopList.js";
 import { t } from "./i18n.js";
 
@@ -89,17 +90,17 @@ function renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox } = 
       .join("");
 
     const chips = [
-      st.tool ? `<span class="ro-chip">🔧 ${escapeHtml(t("toolLabel"))}: ${escapeHtml(st.tool)}</span>` : "",
-      st.spec ? `<span class="ro-chip">📏 ${escapeHtml(t("specLabel"))}: ${escapeHtml(st.spec)}</span>` : "",
+      st.tool ? `<span class="ro-chip">${icon("wrench", 14)}<span>${escapeHtml(t("toolLabel"))}: ${escapeHtml(st.tool)}</span></span>` : "",
+      st.spec ? `<span class="ro-chip">${icon("ruler", 14)}<span>${escapeHtml(t("specLabel"))}: ${escapeHtml(st.spec)}</span></span>` : "",
       st.duration_min != null
-        ? `<span class="ro-chip">⏱ ${escapeHtml(t("durationLabel"))}: ${st.duration_min} ${escapeHtml(t("minutesUnit"))}</span>`
+        ? `<span class="ro-chip">${icon("clock", 14)}<span>${escapeHtml(t("durationLabel"))}: ${st.duration_min} ${escapeHtml(t("minutesUnit"))}</span></span>`
         : "",
     ].filter(Boolean).join("");
 
     const warningsHtml = (st.warnings_zh || st.warnings_en) ? `
       <div class="ro-bilingual">
-        <div class="ro-box ro-warn"><div class="ro-box-label">${escapeHtml(t("roWarnZh"))}</div>${escapeHtml(st.warnings_zh || "—")}</div>
-        <div class="ro-box ro-warn"><div class="ro-box-label">${escapeHtml(t("roWarnEn"))}</div>${escapeHtml(st.warnings_en || "—")}</div>
+        <div class="ro-box ro-warn"><div class="ro-box-label">${icon("alert", 13)}<span>${escapeHtml(t("roWarnZh"))}</span></div>${escapeHtml(st.warnings_zh || "—")}</div>
+        <div class="ro-box ro-warn"><div class="ro-box-label">${icon("alert", 13)}<span>${escapeHtml(t("roWarnEn"))}</span></div>${escapeHtml(st.warnings_en || "—")}</div>
       </div>` : "";
 
     const ciRows = (st.check_items || []).map((ci) => {
@@ -158,11 +159,11 @@ function renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox } = 
   ro.innerHTML = `
     <div class="revision-banner">
       <div class="revision-banner-info">
-        <div class="revision-banner-title">${escapeHtml(t("revisionReadonlyBanner", { rev: data.revision }))}</div>
+        <div class="revision-banner-title">${icon("lock", 16)}<span>${escapeHtml(t("revisionReadonlyBanner", { rev: data.revision }))}</span></div>
         <div class="revision-banner-sub">${escapeHtml(data.note || t("revisionNoNote"))}${dt ? " ・ " + escapeHtml(dt) : ""}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" id="ro-print-btn" class="btn-ghost">${escapeHtml(t("printSop"))}</button>
+        <button type="button" id="ro-print-btn" class="btn-ghost">${icon("printer", 16)}<span>${escapeHtml(t("printSop"))}</span></button>
         <button type="button" id="back-to-draft-btn" class="btn-primary">${escapeHtml(t("backToDraftBtn"))}</button>
       </div>
     </div>

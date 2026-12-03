@@ -1,6 +1,7 @@
 /** 主程式入口：登入態判斷 + 模式路由（M1/M2 SOP 管理、M3 模式 C 裝配執行、M4 AI/備份/全模式 i18n/PWA）。 */
 import { api } from "./api.js";
 import { state } from "./state.js";
+import { hydrateIcons } from "./icons.js";
 import { initPwa } from "./pwa.js";
 import { loadSops } from "./ui/sopList.js";
 import {
@@ -33,6 +34,7 @@ const langSwitcher = document.getElementById("lang-switcher");
 const checklistView = document.getElementById("checklist-view");
 const backupWrap = document.getElementById("backup-wrap");
 const backupBtn = document.getElementById("backup-btn");
+const backupBtnLabel = document.getElementById("backup-btn-label");
 const backupLastTime = document.getElementById("backup-last-time");
 
 let adminWired = false;
@@ -42,8 +44,8 @@ let backupBusy = false;
 
 function renderBackupStatus() {
   if (!backupLastTime) return;
-  if (backupBtn) {
-    backupBtn.textContent = backupBusy ? t("backupRunning") : t("backupBtn");
+  if (backupBtnLabel) {
+    backupBtnLabel.textContent = backupBusy ? t("backupRunning") : t("backupBtn");
   }
   backupLastTime.textContent = lastBackupMtime
     ? t("backupLastTime", { time: lastBackupMtime })
@@ -233,6 +235,9 @@ logoutBtn.addEventListener("click", async () => {
   } catch { /* 忽略 */ }
   showLogin();
 });
+
+// 渲染靜態 HTML SVG 圖示
+hydrateIcons();
 
 // 初始化 PWA（SW 註冊、離線狀態 badge、重連自動同步 outbox）
 initPwa({

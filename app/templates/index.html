@@ -43,9 +43,9 @@
       <div id="topbar-title" class="topbar-title">PCB 鑽孔機裝配 SOP 系統</div>
       <div class="topbar-right">
         <span id="offline-badge" class="offline-badge hidden">離線</span>
-        <button type="button" id="install-app-btn" class="nav-btn hidden" data-i18n="installAppBtn">安裝 App</button>
+        <button type="button" id="install-app-btn" class="nav-btn hidden"><span data-icon="download" data-size="15"></span><span data-i18n="installAppBtn">安裝 App</span></button>
         <div id="backup-wrap" class="backup-wrap hidden">
-          <button type="button" id="backup-btn" data-i18n="backupBtn">備份</button>
+          <button type="button" id="backup-btn"><span data-icon="save" data-size="15"></span><span id="backup-btn-label" data-i18n="backupBtn">備份</span></button>
           <span id="backup-last-time" class="backup-time"></span>
         </div>
         <button type="button" id="nav-sop-btn" class="nav-btn hidden" data-i18n="navSop">SOP 管理</button>
@@ -101,13 +101,13 @@
             <p id="sop-detail-sub" class="muted sop-sub-line"></p>
           </div>
           <div class="sop-header-actions">
-            <span id="engine-status-badge" class="engine-badge" data-i18n="engineChecking">檢測翻譯引擎…</span>
-            <button type="button" id="sop-ai-btn" class="btn-ai">🤖 <span data-i18n="aiAssistant">AI 助手</span></button>
-            <button type="button" id="print-sop-btn" class="btn-ghost" data-i18n="printSop">🖨 列印工作指示單</button>
+            <span id="engine-status-badge" class="engine-badge"><span class="status-dot" aria-hidden="true"></span><span id="engine-status-text" data-i18n="engineChecking">檢測翻譯引擎…</span></span>
+            <button type="button" id="sop-ai-btn" class="btn-ai"><span data-icon="bot" data-size="16"></span><span data-i18n="aiAssistant">AI 助手</span></button>
+            <button type="button" id="print-sop-btn" class="btn-ghost"><span data-icon="printer" data-size="16"></span><span data-i18n="printSop">列印工作指示單</span></button>
             <button type="button" id="edit-sop-btn" class="btn-ghost" data-i18n="editSopMetaBtn">編輯標題/機型</button>
             <button type="button" id="translate-all-btn" class="btn-ghost" data-i18n="translateAllBtn">全部翻譯</button>
             <button type="button" id="revisions-btn" class="btn-ghost" data-i18n="revisionsBtn">修訂歷史</button>
-            <button type="button" id="publish-btn" class="btn-primary" data-i18n="publishBtn">發佈</button>
+            <button type="button" id="publish-btn" class="btn-cta" data-i18n="publishBtn">發佈</button>
           </div>
         </div>
 
@@ -154,7 +154,7 @@
             <h3 data-i18n="captureCardTitle">＋ 快速加步驟</h3>
             <div class="capture-photo">
               <label class="btn-ghost cam-btn">
-                <span data-i18n="capturePhotoBtn">📷 拍照</span>
+                <span data-icon="camera" data-size="16"></span><span data-i18n="capturePhotoBtn">拍照</span>
                 <input id="capture-photo-input" type="file" accept="image/*" capture="environment" hidden>
               </label>
               <img id="capture-photo-preview" class="photo-preview hidden" data-i18n-alt="capturePhotoAlt" alt="預覽">
@@ -162,7 +162,7 @@
             </div>
             <input id="capture-title" class="capture-title" data-i18n-placeholder="captureTitlePlaceholder" placeholder="步驟標題（例：安裝主軸軸承）" required>
             <div class="voice-row">
-              <button type="button" id="voice-btn" class="voice-btn" data-i18n="voiceStartBtn">🎙 開始語音輸入</button>
+              <button type="button" id="voice-btn" class="voice-btn"><span data-icon="mic" data-size="16"></span><span data-i18n="voiceStartBtn">開始語音輸入</span></button>
               <span id="voice-status" class="muted"></span>
             </div>
             <div id="voice-interim" class="voice-interim hidden"></div>
@@ -180,13 +180,13 @@
   </div>
 
   <!-- 圖片燈箱 -->
-  <div id="lightbox" class="lightbox hidden">
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="圖片檢視">
     <img id="lightbox-img" alt="">
-    <button id="lightbox-close">✕</button>
+    <button type="button" id="lightbox-close" aria-label="關閉"><span data-icon="x" data-size="22"></span></button>
   </div>
 
   <!-- 輕量提示列 -->
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script type="module" src="/static/js/main.js"></script>
 </body>

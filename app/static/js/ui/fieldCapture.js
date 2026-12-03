@@ -1,5 +1,6 @@
 /** SOP 詳情視圖：M1 現場捕捉（拍照 + 語音 + outbox）+ M2 PC 編輯器（拖曳排序、發佈、翻譯、修訂歷史）+ M4 AI/列印/全模式 i18n。 */
 import { api } from "../api.js";
+import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { outboxAdd, outboxGetAll, syncOutbox, uuid } from "../offlineStore.js";
 import { createDictation } from "../voice.js";
@@ -71,15 +72,22 @@ export function showList() {
 function renderEngineBadge() {
   const badge = $("engine-status-badge");
   if (!badge) return;
+  const textEl = $("engine-status-text");
+  let label;
   if (engineState === "online") {
-    badge.textContent = t("engineOnline");
+    label = t("engineOnline");
     badge.className = "engine-badge online";
   } else if (engineState === "offline") {
-    badge.textContent = t("engineOffline");
+    label = t("engineOffline");
     badge.className = "engine-badge offline";
   } else {
-    badge.textContent = t("engineChecking");
+    label = t("engineChecking");
     badge.className = "engine-badge";
+  }
+  if (textEl) {
+    textEl.textContent = label;
+  } else {
+    badge.innerHTML = `<span class="status-dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span>`;
   }
   badge.title = engineTitle;
 }
@@ -248,13 +256,13 @@ function renderSteps() {
 
     item.innerHTML = `
       <div class="step-item-head">
-        <span class="drag-handle" title="${escapeHtml(t("dragToReorder"))}">⋮⋮</span>
+        <span class="drag-handle" title="${escapeHtml(t("dragToReorder"))}">${icon("grip", 16)}</span>
         <span class="step-seq">${st.seq}</span>
         <div class="step-item-titles">
           <span class="step-item-title">${escapeHtml(primaryTitle)}</span>
           <div class="step-item-en-row">${secondaryHtml}</div>
         </div>
-        <button type="button" class="step-del" data-id="${st.id}" title="${escapeHtml(t("deleteStepTitle"))}">🗑</button>
+        <button type="button" class="step-del" data-id="${st.id}" title="${escapeHtml(t("deleteStepTitle"))}" aria-label="${escapeHtml(t("deleteStepTitle"))}">${icon("trash", 16)}</button>
       </div>
       ${photos ? `<div class="step-photos">${photos}</div>` : ""}`;
 
@@ -451,7 +459,7 @@ function initVoice() {
   const content = $("capture-content");
   dictation = createDictation({
     onState: (on) => {
-      btn.textContent = on ? t("voiceStopBtn") : t("voiceStartBtn");
+      btn.innerHTML = `${icon(on ? "square" : "mic", 16)}<span>${escapeHtml(on ? t("voiceStopBtn") : t("voiceStartBtn"))}</span>`;
       btn.classList.toggle("voice-active", on);
       status.textContent = on ? t("voiceListening") : "";
       if (!on) interimEl.classList.add("hidden");
@@ -618,7 +626,7 @@ window.addEventListener("langchange", () => {
   const voiceStatus = $("voice-status");
   if (voiceBtn) {
     const isListening = voiceBtn.classList.contains("voice-active");
-    voiceBtn.textContent = isListening ? t("voiceStopBtn") : t("voiceStartBtn");
+    voiceBtn.innerHTML = `${icon(isListening ? "square" : "mic", 16)}<span>${escapeHtml(isListening ? t("voiceStopBtn") : t("voiceStartBtn"))}</span>`;
     if (voiceStatus) {
       if (voiceBtn.disabled) voiceStatus.textContent = t("voiceUnsupported");
       else if (isListening) voiceStatus.textContent = t("voiceListening");

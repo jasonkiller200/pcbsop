@@ -1,5 +1,6 @@
 /** M3 模式 C：裝配執行（工單清單、開工單、逐步檢視器+門控+自檢容差判定+離線 outbox、唯讀工單詳情+CSV）。 */
 import { api } from "../api.js";
+import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { outboxAdd, uuid } from "../offlineStore.js";
 import { escapeHtml } from "./sopList.js";
@@ -416,8 +417,8 @@ function renderExecView() {
       ]
         .filter(Boolean)
         .join(" ");
-      const icon = s.status === "checked" ? "✓ " : !unlocked ? "🔒 " : "";
-      return `<button type="button" class="${cls}" data-idx="${idx}" ${unlocked ? "" : "disabled"}>${icon}${s.seq}</button>`;
+      const pillIcon = s.status === "checked" ? icon("check", 12) : !unlocked ? icon("lock", 12) : "";
+      return `<button type="button" class="${cls}" data-idx="${idx}" ${unlocked ? "" : "disabled"}>${pillIcon}<span>${s.seq}</span></button>`;
     })
     .join("");
 
@@ -442,14 +443,14 @@ function renderExecView() {
         : "";
 
     const warningHtml = warnings.trim()
-      ? `<div class="exec-warning"><div class="exec-warning-head">${escapeHtml(t("warningLabel"))}</div>${escapeHtml(warnings)}</div>`
+      ? `<div class="exec-warning"><div class="exec-warning-head">${icon("alert", 16)}<span>${escapeHtml(t("warningLabel"))}</span></div>${escapeHtml(warnings)}</div>`
       : "";
 
     const chips = [
-      step.tool ? `<span class="exec-chip">🔧 ${escapeHtml(t("toolLabel"))}: ${escapeHtml(step.tool)}</span>` : "",
-      step.spec ? `<span class="exec-chip">📏 ${escapeHtml(t("specLabel"))}: ${escapeHtml(step.spec)}</span>` : "",
+      step.tool ? `<span class="exec-chip">${icon("wrench", 14)}<span>${escapeHtml(t("toolLabel"))}: ${escapeHtml(step.tool)}</span></span>` : "",
+      step.spec ? `<span class="exec-chip">${icon("ruler", 14)}<span>${escapeHtml(t("specLabel"))}: ${escapeHtml(step.spec)}</span></span>` : "",
       step.duration_min != null
-        ? `<span class="exec-chip">⏱ ${escapeHtml(t("durationLabel"))}: ${step.duration_min} ${escapeHtml(t("minutesUnit"))}</span>`
+        ? `<span class="exec-chip">${icon("clock", 14)}<span>${escapeHtml(t("durationLabel"))}: ${step.duration_min} ${escapeHtml(t("minutesUnit"))}</span></span>`
         : "",
     ]
       .filter(Boolean)
@@ -516,7 +517,7 @@ function renderExecView() {
                   </div>
                   <div class="photo-capture-row">
                     <label class="btn-ghost">
-                      ${escapeHtml(t("takePhotoBtn"))}
+                      ${icon("camera", 16)}<span>${escapeHtml(t("takePhotoBtn"))}</span>
                       <input type="file" accept="image/*" capture="environment" class="ci-photo-input" data-ci-id="${ci.id}" hidden>
                     </label>
                     ${previewSrc ? `<img class="photo-preview-sm ci-photo-thumb" src="${previewSrc}" alt="">` : ""}
@@ -545,7 +546,7 @@ function renderExecView() {
           <div class="check-field-label"><span>${escapeHtml(t("extraPhotoLabel"))}</span></div>
           <div class="photo-capture-row">
             <label class="btn-ghost">
-              ${escapeHtml(t("takePhotoBtn"))}
+              ${icon("camera", 16)}<span>${escapeHtml(t("takePhotoBtn"))}</span>
               <input type="file" accept="image/*" capture="environment" id="step-extra-photo-input" hidden>
             </label>
             ${draft.extraPhoto ? `<img class="photo-preview-sm" src="data:image/jpeg;base64,${draft.extraPhoto.data_base64}" alt="">` : ""}
@@ -564,7 +565,7 @@ function renderExecView() {
         <div class="exec-step-title-row">
           <span class="step-seq">${step.seq}</span>
           <h3>${escapeHtml(title)}</h3>
-          ${step.status === "checked" ? `<span class="badge-ok">✓ ${escapeHtml(t("stepCompletedTag"))}</span>` : ""}
+          ${step.status === "checked" ? `<span class="badge-ok">${icon("check", 12)}<span>${escapeHtml(t("stepCompletedTag"))}</span></span>` : ""}
         </div>
         ${content ? `<div class="exec-step-content">${escapeHtml(content)}</div>` : ""}
         ${warningHtml}
@@ -610,7 +611,7 @@ function renderExecView() {
         <div class="exec-meta-sub">${activeWo.unit_serial ? `${escapeHtml(t("unitSerial"))}: ${escapeHtml(activeWo.unit_serial)} ・ ` : ""}${escapeHtml(activeWo.operator_name || "")}</div>
       </div>
       <div class="detail-head-actions">
-        <button type="button" id="exec-ai-btn" class="btn-ai">🤖 ${escapeHtml(t("aiAssistant"))}</button>
+        <button type="button" id="exec-ai-btn" class="btn-ai">${icon("bot", 16)}<span>${escapeHtml(t("aiAssistant"))}</span></button>
         <button type="button" id="exec-detail-btn" class="btn-ghost">${escapeHtml(t("detailBtn"))}</button>
       </div>
     </div>
@@ -999,10 +1000,10 @@ function renderDetailView() {
     <div class="detail-head">
       <button type="button" id="detail-back-btn" class="btn-ghost">${escapeHtml(t("backToList"))}</button>
       <div class="detail-head-actions">
-        <button type="button" id="detail-ai-btn" class="btn-ai">🤖 ${escapeHtml(t("aiAssistant"))}</button>
-        <button type="button" id="print-wo-btn" class="btn-ghost">${escapeHtml(t("printWorkOrder"))}</button>
+        <button type="button" id="detail-ai-btn" class="btn-ai">${icon("bot", 16)}<span>${escapeHtml(t("aiAssistant"))}</span></button>
+        <button type="button" id="print-wo-btn" class="btn-ghost">${icon("printer", 16)}<span>${escapeHtml(t("printWorkOrder"))}</span></button>
         ${canContinue ? `<button type="button" id="detail-continue-btn" class="btn-primary">${escapeHtml(t("continueBtn"))}</button>` : ""}
-        <a id="download-csv-btn" class="btn-csv" href="/api/work-orders/${activeWo.id}/export.csv" download="workorder_${activeWo.id}.csv">${escapeHtml(t("downloadCsv"))}</a>
+        <a id="download-csv-btn" class="btn-csv" href="/api/work-orders/${activeWo.id}/export.csv" download="workorder_${activeWo.id}.csv">${icon("download", 16)}<span>${escapeHtml(t("downloadCsv"))}</span></a>
       </div>
     </div>
 

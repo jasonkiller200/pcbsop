@@ -1,24 +1,114 @@
-/* PCB 鑽孔機裝配 SOP 系統 — 基礎樣式（M0：登入 + 殼層） */
+/* PCB 鑽孔機裝配 SOP 系統 — 基礎設計系統（Industrial Slate + Stock Green） */
 :root {
-  --bg: #f5f6f8;
-  --card: #ffffff;
-  --text: #1c1e21;
-  --muted: #6b7280;
-  --accent: #2563eb;
-  --danger: #dc2626;
-  --border: #e5e7eb;
+  /* Semantic Color Tokens (design-system/pcb-assembly-sop/MASTER.md) */
+  --color-primary: #334155;
+  --color-primary-hover: #1e293b;
+  --color-on-primary: #ffffff;
+  --color-secondary: #475569;
+  --color-accent: #047857;
+  --color-accent-hover: #065f46;
+  --color-accent-bright: #059669;
+  --color-on-accent: #ffffff;
+  --color-info: #2563eb;
+  --color-info-hover: #1d4ed8;
+  --color-info-bg: #eff6ff;
+  --color-info-border: #bfdbfe;
+  --color-info-text: #1d4ed8;
+
+  --color-bg: #f8fafc;
+  --color-card: #ffffff;
+  --color-text: #0f172a;
+  --color-muted: #475569;
+  --color-muted-bg: #f1f5f9;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+
+  --color-success: #047857;
+  --color-success-bg: #ecfdf5;
+  --color-success-border: #a7f3d0;
+  --color-success-text: #065f46;
+
+  --color-warn: #d97706;
+  --color-warn-bg: #fef3c7;
+  --color-warn-border: #f59e0b;
+  --color-warn-text: #92400e;
+
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-danger-bg: #fef2f2;
+  --color-danger-border: #fecaca;
+  --color-danger-text: #991b1b;
+
+  --color-ring: #334155;
+
+  /* Legacy Aliases */
+  --bg: var(--color-bg);
+  --card: var(--color-card);
+  --text: var(--color-text);
+  --muted: var(--color-muted);
+  --accent: var(--color-primary);
+  --danger: var(--color-danger);
+  --border: var(--color-border);
+
+  /* Typography */
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  /* Spacing & Radius Rhythm (4/8px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-  font-family: "Segoe UI", system-ui, -apple-system, "Microsoft JhengHei", sans-serif;
-  background: var(--bg);
-  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  background: var(--color-bg);
+  color: var(--color-text);
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
 }
 
 .hidden { display: none !important; }
+
+/* 內建 SVG 圖示對齊與語意點 */
+.ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.ic svg {
+  display: block;
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-muted);
+  flex-shrink: 0;
+}
+
+.mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
 
 /* 登入 */
 .login-wrap {
@@ -26,81 +116,104 @@ body {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  padding: 16px;
+  padding: var(--space-4);
 }
 .login-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   padding: 32px;
   width: 100%;
   max-width: 380px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
 }
-.login-card h1 { font-size: 18px; }
-.login-sub { color: var(--muted); font-size: 13px; margin-top: -10px; }
+.login-card h1 { font-size: 18px; color: var(--color-text); }
+.login-sub { color: var(--color-muted); font-size: 13px; margin-top: -10px; }
 .login-card label {
   font-size: 13px;
-  color: var(--muted);
+  font-weight: 600;
+  color: var(--color-secondary);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 .login-card input {
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
   font-size: 15px;
+  color: var(--color-text);
+  background: var(--color-card);
 }
-.login-card input:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+.login-card input:focus {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 1px;
+  border-color: var(--color-primary);
+}
 .login-card button {
   padding: 11px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
-.login-card button:hover { background: #1d4ed8; }
-.login-error { color: var(--danger); font-size: 13px; }
+.login-card button:hover { background: var(--color-primary-hover); }
+.login-error { color: var(--color-danger); font-size: 13px; font-weight: 500; }
 
 /* 頂欄 */
 .topbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 20px;
-  background: var(--card);
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-border);
 }
-.topbar-title { font-weight: 600; }
-.topbar-right { display: flex; align-items: center; gap: 12px; }
-.topbar-right span { color: var(--muted); font-size: 14px; }
+.topbar-title {
+  font-weight: 700;
+  color: var(--color-text);
+  letter-spacing: -0.01em;
+}
+.topbar-right { display: flex; align-items: center; gap: var(--space-3); }
+.topbar-right span { color: var(--color-muted); font-size: 14px; }
 .topbar-right button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 6px 14px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  border-radius: 8px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  color: var(--color-text);
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 13px;
+  font-weight: 500;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.topbar-right button:hover { background: var(--bg); }
+.topbar-right button:hover {
+  background: var(--color-muted-bg);
+  border-color: var(--color-secondary);
+}
 
 /* 佔位主區 */
-.placeholder { display: flex; justify-content: center; padding: 48px 16px; }
+.placeholder { display: flex; justify-content: center; padding: 48px var(--space-4); }
 .placeholder-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   padding: 28px;
   max-width: 560px;
 }
 .placeholder-card h2 { font-size: 16px; margin-bottom: 10px; }
-.placeholder-card p { color: var(--muted); font-size: 14px; margin-bottom: 12px; }
+.placeholder-card p { color: var(--color-muted); font-size: 14px; margin-bottom: 12px; }
 .placeholder-card ul {
   padding-left: 20px;
   font-size: 14px;

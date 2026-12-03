@@ -1,5 +1,6 @@
 /** M2 步驟編輯器（右側欄：中英雙 tab、工具/規格/時間、照片預覽、單步翻譯、自檢項目表）+ M4 i18n。 */
 import { api } from "../api.js";
+import { icon } from "../icons.js";
 import { escapeHtml } from "./sopList.js";
 import { t } from "./i18n.js";
 
@@ -29,7 +30,7 @@ function buildCheckRowHtml(item = {}) {
       <td class="col-num"><input type="number" step="any" class="ci-min" value="${item.min_value ?? ""}"></td>
       <td class="col-num"><input type="number" step="any" class="ci-max" value="${item.max_value ?? ""}"></td>
       <td class="col-req"><input type="checkbox" class="ci-req"${reqChecked ? " checked" : ""}></td>
-      <td class="col-del"><button type="button" class="row-del-btn" title="${escapeHtml(t("checkDeleteRowTitle"))}">✕</button></td>
+      <td class="col-del"><button type="button" class="row-del-btn" title="${escapeHtml(t("checkDeleteRowTitle"))}" aria-label="${escapeHtml(t("checkDeleteRowTitle"))}">${icon("x", 14)}</button></td>
     </tr>`;
 }
 
