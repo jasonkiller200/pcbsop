@@ -9,15 +9,9 @@ MEDIA_DIR = os.path.join(BASE_DIR, "sop_media")
 BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 SECRET_FILE = os.path.join(BASE_DIR, ".secret_key")
 
-# 服務
+# 服務（純 HTTP + waitress，比照 moto；手機遠端 PWA 走 Tailscale Serve 反向代理）
 HOST = "0.0.0.0"
 PORT = 8600
-
-# HTTPS（self-signed；憑證放 certs/，已 gitignore。兩檔都存在時 waitress 走 TLS，
-# 缺檔時自動退回純 HTTP——公司內網部屬可先不裝憑證）。
-# 手機 PWA 要能「安裝」需 https（Service Worker 只認安全上下文）。
-SSL_CERTFILE = os.environ.get("PCB_SOP_SSL_CERT", os.path.join(BASE_DIR, "certs", "server.pem"))
-SSL_KEYFILE = os.environ.get("PCB_SOP_SSL_KEY", os.path.join(BASE_DIR, "certs", "server.key"))
 
 # 初始管理帳號（僅首次啟動 seeding 用；密碼可用環境變數 PCB_SOP_ADMIN_PASSWORD 覆蓋）
 DEFAULT_ADMIN_USERNAME = "ralf"

@@ -10,6 +10,7 @@ export const I18N = {
     navChecklist: "裝配執行",
     logout: "登出",
     offlineBadge: "離線",
+    installAppBtn: "安裝 App",
     roleGateTip: "目前版本只開放管理員使用。",
 
     // 登入畫面
@@ -279,6 +280,7 @@ export const I18N = {
     navChecklist: "Assembly",
     logout: "Log out",
     offlineBadge: "Offline",
+    installAppBtn: "Install App",
     roleGateTip: "This section is restricted to administrators.",
 
     // Login

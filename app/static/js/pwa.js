@@ -1,12 +1,16 @@
-/** M4 PWA 模組：Service Worker 註冊、頂欄離線狀態 badge、重連自動同步 outbox。 */
+/** M4 PWA 模組（比照 moto）：Service Worker 註冊、安裝 App 按鈕、離線狀態 badge、重連自動同步 outbox。 */
 import { state } from "./state.js";
 import { t } from "./ui/i18n.js";
 
 let pwaInitialized = false;
 let onReconnectHandler = null;
+let deferredInstallPrompt = null;
 
 function shouldRegisterSw() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+    return false;
+  }
+  if (!window.isSecureContext) {
     return false;
   }
   const params = new URLSearchParams(window.location.search);
@@ -31,6 +35,30 @@ function registerServiceWorker() {
   }
 }
 
+function initInstallButton() {
+  const btn = document.getElementById("install-app-btn");
+  if (!btn) return;
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    btn.classList.remove("hidden");
+  });
+
+  btn.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    btn.classList.add("hidden");
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    btn.classList.add("hidden");
+  });
+}
+
 export function updateOfflineBadge() {
   const badge = document.getElementById("offline-badge");
   const online = typeof navigator !== "undefined" ? navigator.onLine : true;
@@ -49,6 +77,7 @@ export function initPwa({ onReconnect } = {}) {
   pwaInitialized = true;
 
   registerServiceWorker();
+  initInstallButton();
   updateOfflineBadge();
 
   window.addEventListener("online", async () => {

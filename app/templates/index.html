@@ -2,10 +2,12 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#2563eb">
-  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="PCB SOP">
   <title>PCB 鑽孔機裝配 SOP 系統</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
@@ -41,6 +43,7 @@
       <div id="topbar-title" class="topbar-title">PCB 鑽孔機裝配 SOP 系統</div>
       <div class="topbar-right">
         <span id="offline-badge" class="offline-badge hidden">離線</span>
+        <button type="button" id="install-app-btn" class="nav-btn hidden" data-i18n="installAppBtn">安裝 App</button>
         <div id="backup-wrap" class="backup-wrap hidden">
           <button type="button" id="backup-btn" data-i18n="backupBtn">備份</button>
           <span id="backup-last-time" class="backup-time"></span>
