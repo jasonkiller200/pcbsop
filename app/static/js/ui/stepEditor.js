@@ -67,7 +67,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
 
   const photosHtml = (step.photo_names || []).length
     ? (step.photo_names || [])
-        .map((n) => `<img class="step-thumb" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="">`)
+        .map((n) => `<img class="step-thumb" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="" loading="lazy" decoding="async">`)
         .join("")
     : `<span class="muted" style="font-size:13px">${escapeHtml(t("noPhotosTip"))}</span>`;
 

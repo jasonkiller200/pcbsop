@@ -239,14 +239,17 @@ function renderSteps() {
   if (countLabel) countLabel.textContent = t("stepListCount", { count: steps.length });
 
   const lang = getLang();
-  for (const st of steps) {
+  for (let idx = 0; idx < steps.length; idx++) {
+    const st = steps[idx];
+    const isFirst = idx === 0;
+    const isLast = idx === steps.length - 1;
     const item = document.createElement("div");
     item.className = "step-item" + (st.id === state.selectedStepId ? " active" : "");
     item.draggable = true;
     item.dataset.id = String(st.id);
 
     const photos = (st.photo_names || [])
-      .map((n) => `<img class="step-thumb-sm" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="">`)
+      .map((n) => `<img class="step-thumb-sm" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="" loading="lazy" decoding="async">`)
       .join("");
     const primaryTitle = pickLang(st, "title");
     const hasEn = Boolean((st.title_en || "").trim());
@@ -262,13 +265,17 @@ function renderSteps() {
           <span class="step-item-title">${escapeHtml(primaryTitle)}</span>
           <div class="step-item-en-row">${secondaryHtml}</div>
         </div>
-        <button type="button" class="step-del" data-id="${st.id}" title="${escapeHtml(t("deleteStepTitle"))}" aria-label="${escapeHtml(t("deleteStepTitle"))}">${icon("trash", 16)}</button>
+        <div class="step-item-actions">
+          <button type="button" class="step-move-btn" data-id="${st.id}" data-dir="-1" title="${escapeHtml(t("moveStepUp"))}" aria-label="${escapeHtml(t("moveStepUp"))}" ${isFirst ? "disabled" : ""}>${icon("chevronUp", 16)}</button>
+          <button type="button" class="step-move-btn" data-id="${st.id}" data-dir="1" title="${escapeHtml(t("moveStepDown"))}" aria-label="${escapeHtml(t("moveStepDown"))}" ${isLast ? "disabled" : ""}>${icon("chevronDown", 16)}</button>
+          <button type="button" class="step-del" data-id="${st.id}" title="${escapeHtml(t("deleteStepTitle"))}" aria-label="${escapeHtml(t("deleteStepTitle"))}">${icon("trash", 16)}</button>
+        </div>
       </div>
       ${photos ? `<div class="step-photos">${photos}</div>` : ""}`;
 
     // 點選載入右側編輯器
     item.addEventListener("click", (e) => {
-      if (e.target.closest(".step-del") || e.target.closest(".step-thumb-sm")) return;
+      if (e.target.closest(".step-item-actions") || e.target.closest(".step-thumb-sm")) return;
       selectStep(st.id);
     });
 
@@ -307,6 +314,20 @@ function renderSteps() {
 
     list.appendChild(item);
   }
+
+  list.querySelectorAll(".step-move-btn").forEach((b) =>
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const id = Number(b.dataset.id);
+      const dir = Number(b.dataset.dir);
+      const curSteps = state.steps || [];
+      const curIdx = curSteps.findIndex((s) => s.id === id);
+      const targetIdx = curIdx + dir;
+      if (curIdx >= 0 && targetIdx >= 0 && targetIdx < curSteps.length) {
+        applyReorder(id, curSteps[targetIdx].id);
+      }
+    })
+  );
 
   list.querySelectorAll(".step-del").forEach((b) =>
     b.addEventListener("click", async (e) => {

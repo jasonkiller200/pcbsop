@@ -86,7 +86,7 @@ function renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox } = 
   const dt = (data.created_at || "").slice(0, 16).replace("T", " ");
   const stepsHtml = (data.steps || []).map((st) => {
     const photos = (st.photo_names || [])
-      .map((n) => `<img class="step-thumb" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="">`)
+      .map((n) => `<img class="step-thumb" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="" loading="lazy" decoding="async">`)
       .join("");
 
     const chips = [

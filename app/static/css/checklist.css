@@ -296,6 +296,8 @@
 }
 .exec-hero-photo {
   width: 100%;
+  min-height: 180px;
+  aspect-ratio: 16 / 10;
   max-height: 360px;
   object-fit: contain;
   background: #111827;
@@ -668,4 +670,47 @@
   font-weight: 700;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.bool-btn:active:not(:disabled),
+.complete-step-btn:active:not(:disabled),
+.btn-pass-lg:active:not(:disabled),
+.btn-fail-lg:active:not(:disabled),
+.step-pill:active:not(:disabled),
+.wo-filter-btn:active:not(:disabled),
+.btn-csv:active:not(:disabled) {
+  opacity: 0.82;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .topbar-right .lang-switcher .lang-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+  .wo-filter-bar,
+  .step-pills {
+    gap: 8px;
+  }
+  .wo-filter-btn {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+  .step-pill {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  .bool-btn {
+    min-height: 52px;
+  }
+  .complete-step-btn,
+  .btn-pass-lg,
+  .btn-fail-lg {
+    min-height: 52px;
+  }
+  .btn-csv {
+    min-height: 44px;
+  }
 }

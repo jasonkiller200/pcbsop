@@ -28,7 +28,7 @@
 }
 
 .ai-drawer-head {
-  padding: 14px 16px;
+  padding: calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 14px 16px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: flex-start;
@@ -65,6 +65,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-card);
   color: var(--color-text);
@@ -168,7 +170,7 @@
 }
 
 .ai-input-bar {
-  padding: 12px 14px;
+  padding: 12px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 14px;
   border-top: 1px solid var(--border);
   background: var(--card);
   display: flex;
@@ -197,6 +199,7 @@
 }
 
 .ai-send-btn {
+  min-height: 44px;
   padding: 10px 16px;
   background: var(--color-primary);
   color: var(--color-on-primary);
@@ -210,6 +213,11 @@
 
 .ai-send-btn:hover:not(:disabled) {
   background: var(--color-primary-hover);
+}
+.ai-send-btn:active:not(:disabled),
+.ai-drawer-close:active:not(:disabled),
+.btn-ai:active:not(:disabled) {
+  opacity: 0.82;
 }
 
 .ai-send-btn:disabled {
@@ -264,4 +272,10 @@
 
 .btn-ai:hover {
   background: #dbeafe;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .btn-ai {
+    min-height: 44px;
+  }
 }

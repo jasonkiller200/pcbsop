@@ -1,5 +1,9 @@
 /* M1 現場捕捉：SOP 清單 + 步驟捕捉（手機優先） */
-.view { padding: var(--space-4); max-width: 760px; margin: 0 auto; }
+.view {
+  padding: var(--space-4) calc(var(--space-4) + env(safe-area-inset-right)) calc(var(--space-6) + env(safe-area-inset-bottom)) calc(var(--space-4) + env(safe-area-inset-left));
+  max-width: 760px;
+  margin: 0 auto;
+}
 .view-head { display: flex; align-items: center; gap: 10px; margin-bottom: var(--space-3); }
 .view-head h2 { font-size: 17px; flex: 1; color: var(--color-text); }
 
@@ -19,6 +23,12 @@
   transition: background-color 0.15s ease;
 }
 .btn-primary:hover:not(:disabled) { background: var(--color-primary-hover); }
+.btn-primary:active:not(:disabled),
+.btn-cta:active:not(:disabled),
+.btn-ghost:active:not(:disabled),
+.voice-btn:active:not(:disabled) {
+  opacity: 0.82;
+}
 
 .btn-cta {
   display: inline-flex;
@@ -168,6 +178,36 @@
   flex-shrink: 0;
 }
 .step-item-title { flex: 1; font-size: 14px; font-weight: 600; color: var(--color-text); }
+.step-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.step-move-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+  padding: 5px;
+  border-radius: var(--radius-sm);
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.step-move-btn:hover:not(:disabled) {
+  color: var(--color-text);
+  background: var(--color-muted-bg);
+}
+.step-move-btn:active:not(:disabled),
+.step-del:active:not(:disabled) {
+  opacity: 0.75;
+}
+.step-move-btn:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
 .step-del {
   display: inline-flex;
   align-items: center;
@@ -176,9 +216,9 @@
   background: none;
   color: var(--color-muted);
   cursor: pointer;
-  padding: 4px;
+  padding: 5px;
   border-radius: var(--radius-sm);
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: color 0.12s ease, background-color 0.12s ease;
 }
 .step-del:hover {
   color: var(--color-danger);
@@ -286,8 +326,8 @@
 .lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--radius-md); }
 .lightbox button {
   position: absolute;
-  top: 16px;
-  right: 20px;
+  top: calc(16px + env(safe-area-inset-top));
+  right: calc(20px + env(safe-area-inset-right));
   width: 44px;
   height: 44px;
   border-radius: var(--radius-pill);
@@ -300,3 +340,24 @@
   cursor: pointer;
 }
 .lightbox button:hover { background: rgba(15, 23, 42, 0.9); }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .btn-primary,
+  .btn-cta,
+  .btn-ghost,
+  .voice-btn {
+    min-height: 44px;
+  }
+  .outbox-bar button {
+    min-height: 40px;
+    padding: 6px 14px;
+  }
+  .step-item-actions {
+    gap: 4px;
+  }
+  .step-move-btn,
+  .step-del {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

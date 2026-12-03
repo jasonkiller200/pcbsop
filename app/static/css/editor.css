@@ -403,6 +403,11 @@
 .btn-accent-soft:hover:not(:disabled) {
   background: #dbeafe;
 }
+.btn-accent-soft:active:not(:disabled),
+.lang-tab:active:not(:disabled),
+.row-del-btn:active:not(:disabled) {
+  opacity: 0.8;
+}
 .btn-accent-soft:disabled,
 .btn-primary:disabled,
 .btn-ghost:disabled {
@@ -435,6 +440,7 @@
 .table-wrap {
   width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .check-table {
   width: 100%;
@@ -594,8 +600,8 @@
 /* Toast */
 .toast {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: calc(20px + env(safe-area-inset-right));
+  bottom: calc(20px + env(safe-area-inset-bottom));
   background: var(--color-text);
   color: #fff;
   padding: 10px 16px;
@@ -607,4 +613,30 @@
 }
 .toast.error {
   background: var(--color-danger-hover);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .drag-handle {
+    display: none;
+  }
+  .btn-accent-soft {
+    min-height: 44px;
+  }
+  .lang-tab {
+    min-height: 40px;
+    padding: 8px 14px;
+  }
+  .row-del-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .toast {
+    left: 12px;
+    right: 12px;
+    max-width: none;
+    text-align: center;
+  }
 }

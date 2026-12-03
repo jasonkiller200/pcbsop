@@ -429,7 +429,7 @@ function renderExecView() {
     const warnings = pickLang(step, "warnings");
     const sopPhotos = step.sop_photo_names || [];
     const heroPhoto = sopPhotos.length
-      ? `<img class="exec-hero-photo" src="/media/${escapeHtml(sopPhotos[0])}" data-media="${escapeHtml(sopPhotos[0])}" alt="">`
+      ? `<img class="exec-hero-photo" src="/media/${escapeHtml(sopPhotos[0])}" data-media="${escapeHtml(sopPhotos[0])}" alt="" decoding="async">`
       : "";
     const extraThumbs =
       sopPhotos.length > 1
@@ -437,7 +437,7 @@ function renderExecView() {
             .slice(1)
             .map(
               (n) =>
-                `<img class="step-thumb" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="">`
+                `<img class="step-thumb" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="" loading="lazy" decoding="async">`
             )
             .join("")}</div>`
         : "";
