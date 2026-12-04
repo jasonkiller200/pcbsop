@@ -202,6 +202,36 @@ def update_step(db_path: str, step_id: int, title_zh=None, content_zh=None,
         return cur.rowcount > 0
 
 
+def _collect_unreferenced_photos(conn, candidates: list) -> list:
+    """回傳 candidates 中已不再被任何 sop_steps 列引用的照片檔名。"""
+    if not candidates:
+        return []
+    other_rows = conn.execute(
+        "SELECT photo_names FROM sop_steps WHERE photo_names IS NOT NULL"
+    ).fetchall()
+    referenced = set()
+    for r in other_rows:
+        try:
+            for p in json.loads(r["photo_names"] or "[]"):
+                referenced.add(p)
+        except (TypeError, ValueError):
+            pass
+    return [n for n in candidates if n not in referenced]
+
+
+def _get_editable_draft_step(conn, step_id: int):
+    """取得可編輯的草稿步驟列；不存在拋 LookupError，非草稿修訂拋 ValueError。"""
+    row = conn.execute("SELECT * FROM sop_steps WHERE id = ?", (step_id,)).fetchone()
+    if not row:
+        raise LookupError("步驟不存在")
+    sop = conn.execute(
+        "SELECT draft_revision_id FROM sops WHERE id = ?", (row["sop_id"],)
+    ).fetchone()
+    if not sop or sop["draft_revision_id"] != row["revision_id"]:
+        raise ValueError("僅可編輯草稿修訂的步驟照片")
+    return row
+
+
 def delete_step(db_path: str, step_id: int):
     """回 (deleted, photo_names)：僅回傳不再被其他修訂步驟引用的照片檔名。"""
     with get_db(db_path) as conn:
@@ -216,20 +246,104 @@ def delete_step(db_path: str, step_id: int):
         conn.execute("DELETE FROM sop_steps WHERE id = ?", (step_id,))
         conn.execute("UPDATE sops SET updated_at = ? WHERE id = ?", (now_iso(), sop_id))
         # 若有其他修訂快照仍引用同一張照片，保留磁碟檔避免破壞已發佈修訂
-        removable = []
-        if names:
-            other_rows = conn.execute(
-                "SELECT photo_names FROM sop_steps WHERE photo_names IS NOT NULL"
-            ).fetchall()
-            referenced = set()
-            for r in other_rows:
-                try:
-                    for p in json.loads(r["photo_names"] or "[]"):
-                        referenced.add(p)
-                except (TypeError, ValueError):
-                    pass
-            removable = [n for n in names if n not in referenced]
+        removable = _collect_unreferenced_photos(conn, names)
         return True, removable
+
+
+def append_step_photos(db_path: str, step_id: int, new_names: list) -> dict:
+    """於草稿步驟附加一張或多張照片，回更新後的 step dict。"""
+    with get_db(db_path) as conn:
+        row = _get_editable_draft_step(conn, step_id)
+        try:
+            names = json.loads(row["photo_names"] or "[]")
+        except (TypeError, ValueError):
+            names = []
+        for n in new_names or []:
+            if n and n not in names:
+                names.append(n)
+        now = now_iso()
+        conn.execute(
+            "UPDATE sop_steps SET photo_names = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(names, ensure_ascii=False) if names else None, now, step_id),
+        )
+        conn.execute("UPDATE sops SET updated_at = ? WHERE id = ?", (now, row["sop_id"]))
+    return get_step(db_path, step_id)
+
+
+def replace_or_copy_step_photo(
+    db_path: str, step_id: int, target_name: str, new_name: str, copy_mode: bool = False
+):
+    """替換（或另存緊鄰副本）草稿步驟中的指定照片。
+
+    回 (updated_step_dict, removable_old_files)。
+    """
+    with get_db(db_path) as conn:
+        row = _get_editable_draft_step(conn, step_id)
+        try:
+            names = json.loads(row["photo_names"] or "[]")
+        except (TypeError, ValueError):
+            names = []
+        if target_name not in names:
+            raise KeyError("找不到指定的步驟照片")
+        idx = names.index(target_name)
+        if copy_mode:
+            names.insert(idx + 1, new_name)
+            candidates = []
+        else:
+            names[idx] = new_name
+            candidates = [target_name] if target_name != new_name else []
+        now = now_iso()
+        conn.execute(
+            "UPDATE sop_steps SET photo_names = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(names, ensure_ascii=False) if names else None, now, step_id),
+        )
+        conn.execute("UPDATE sops SET updated_at = ? WHERE id = ?", (now, row["sop_id"]))
+        removable = _collect_unreferenced_photos(conn, candidates)
+    return get_step(db_path, step_id), removable
+
+
+def remove_step_photo(db_path: str, step_id: int, target_name: str):
+    """從草稿步驟移除單張照片，回 (updated_step_dict, removable_files)。"""
+    with get_db(db_path) as conn:
+        row = _get_editable_draft_step(conn, step_id)
+        try:
+            names = json.loads(row["photo_names"] or "[]")
+        except (TypeError, ValueError):
+            names = []
+        if target_name not in names:
+            raise KeyError("找不到指定的步驟照片")
+        names = [n for n in names if n != target_name]
+        now = now_iso()
+        conn.execute(
+            "UPDATE sop_steps SET photo_names = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(names, ensure_ascii=False) if names else None, now, step_id),
+        )
+        conn.execute("UPDATE sops SET updated_at = ? WHERE id = ?", (now, row["sop_id"]))
+        removable = _collect_unreferenced_photos(conn, [target_name])
+    return get_step(db_path, step_id), removable
+
+
+def reorder_step_photos(db_path: str, step_id: int, ordered_names: list) -> dict:
+    """重排草稿步驟的照片順序（例如將某張設為首張主圖）。"""
+    with get_db(db_path) as conn:
+        row = _get_editable_draft_step(conn, step_id)
+        try:
+            current = json.loads(row["photo_names"] or "[]")
+        except (TypeError, ValueError):
+            current = []
+        if (
+            len(ordered_names) != len(current)
+            or len(set(ordered_names)) != len(ordered_names)
+            or set(ordered_names) != set(current)
+        ):
+            raise ValueError("照片排序清單必須與步驟現有照片一致")
+        now = now_iso()
+        conn.execute(
+            "UPDATE sop_steps SET photo_names = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(ordered_names, ensure_ascii=False) if ordered_names else None, now, step_id),
+        )
+        conn.execute("UPDATE sops SET updated_at = ? WHERE id = ?", (now, row["sop_id"]))
+    return get_step(db_path, step_id)
 
 
 def reorder_draft_steps(db_path: str, sop_id: int, order: list) -> None:

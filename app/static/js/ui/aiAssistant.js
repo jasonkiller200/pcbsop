@@ -42,8 +42,26 @@ function ensureDrawer() {
   });
   drawerEl.querySelector("#ai-drawer-close").addEventListener("click", closeAiDrawer);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && drawerEl && !drawerEl.classList.contains("hidden")) {
+    if (!drawerEl || drawerEl.classList.contains("hidden")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
       closeAiDrawer();
+      return;
+    }
+    if (e.key === "Tab") {
+      const focusables = Array.from(
+        drawerEl.querySelectorAll('button:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+      ).filter((el) => !el.classList.contains("hidden"));
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     }
   });
 
@@ -88,6 +106,7 @@ function renderDrawerChrome() {
   }
   const inputBox = drawerEl.querySelector("#ai-input-box");
   inputBox.placeholder = t("aiInputPlaceholder");
+  inputBox.setAttribute("aria-label", t("aiInputLabel"));
   const sendBtn = drawerEl.querySelector("#ai-send-btn");
   sendBtn.textContent = sending ? t("aiThinking") : t("aiSend");
   sendBtn.disabled = sending || loadingHistory || !currentSessionId;

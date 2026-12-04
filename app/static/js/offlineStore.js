@@ -73,7 +73,13 @@ export async function syncOutbox() {
       const fd = new FormData();
       fd.append("title", item.title);
       fd.append("content", item.content || "");
-      if (item.photo) fd.append("photo", item.photo, item.photoName || "step.jpg");
+      if (Array.isArray(item.photos) && item.photos.length) {
+        item.photos.forEach((blob, idx) => {
+          if (blob) fd.append("photo", blob, `step_${idx + 1}.jpg`);
+        });
+      } else if (item.photo) {
+        fd.append("photo", item.photo, item.photoName || "step.jpg");
+      }
       fd.append("client_uuid", item.id);
       res = await fetch(`/api/sops/${item.sopId}/steps`, { method: "POST", body: fd });
     }

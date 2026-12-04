@@ -7,36 +7,35 @@
 ---
 
 **Project:** PCB Assembly SOP
-**Generated:** 2026-12-03 22:04:09
-**Category:** General
-**Design Dials:** Density 7/10 (Standard)
+**Generated:** 2026-12-03 22:04:09 (Upgraded 2026-12-04: Precision Industrial Console + Light/Dark Theme)
+**Category:** Precision Industrial Console + Bento KPI Overview
+**Design Dials:** Variance 6/10, Motion 4/10, Density 7/10 (Standard)
 
 ---
 
 ## Global Rules
 
-### Color Palette
+### Color Palette (Dual Theme: Light Shop-Floor & Dark CNC Console)
 
-| Role | Hex | CSS Variable |
-|------|-----|--------------|
-| Primary | `#334155` | `--color-primary` |
-| On Primary | `#FFFFFF` | `--color-on-primary` |
-| Secondary | `#475569` | `--color-secondary` |
-| On Secondary | `#FFFFFF` | `--color-on-secondary` |
-| Accent/CTA | `#059669` | `--color-accent` |
-| On Accent/CTA | `#000000` | `--color-on-accent` |
-| Background | `#F8FAFC` | `--color-background` |
-| Foreground | `#0F172A` | `--color-foreground` |
-| Card | `#FFFFFF` | `--color-card` |
-| Card Foreground | `#0F172A` | `--color-card-foreground` |
-| Muted | `#F2F3F4` | `--color-muted` |
-| Muted Foreground | `#475569` | `--color-muted-foreground` |
-| Border | `#E6E8EA` | `--color-border` |
-| Destructive | `#DC2626` | `--color-destructive` |
-| On Destructive | `#FFFFFF` | `--color-on-destructive` |
-| Ring | `#334155` | `--color-ring` |
+| Role | Light Hex | Dark Hex | CSS Variable |
+|------|-----------|----------|--------------|
+| Topbar Console | `#0F172A` | `#070B14` | `--topbar-bg` |
+| Primary | `#1E293B` | `#2563EB` | `--color-primary` |
+| On Primary | `#FFFFFF` | `#FFFFFF` | `--color-on-primary` |
+| Secondary | `#334155` | `#CBD5E1` | `--color-secondary` |
+| Accent/CTA | `#047857` | `#047857` | `--color-accent` |
+| Accent Bright | `#10B981` | `#34D399` | `--color-accent-bright` |
+| On Accent/CTA | `#FFFFFF` | `#FFFFFF` | `--color-on-accent` |
+| Background | `#F1F5F9` | `#0B1120` | `--color-bg` |
+| Card | `#FFFFFF` | `#151F32` | `--color-card` |
+| Subtle Surface | `#F8FAFC` | `#0F172A` | `--color-surface-subtle` |
+| Foreground | `#0F172A` | `#F1F5F9` | `--color-text` |
+| Muted Foreground | `#475569` | `#94A3B8` | `--color-muted` |
+| Border | `#CBD5E1` | `#293548` | `--color-border` |
+| Destructive | `#DC2626` | `#DC2626` | `--color-danger` |
+| Ring | `#2563EB` | `#60A5FA` | `--color-ring` |
 
-**Color Notes:** Industrial slate + stock green
+**Color Notes:** Precision Industrial Console — Dark Gunmetal Topbar (`#0F172A`) + 20px Engineering Dot-Grid Canvas + 4px Left Status Accent Bars + Bento KPI Strips + Instant Light/Dark Mode Toggle (`[data-theme="dark"]`).
 
 ### Typography
 

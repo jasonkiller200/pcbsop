@@ -2,7 +2,60 @@
 import { api } from "../api.js";
 import { icon } from "../icons.js";
 import { escapeHtml } from "./sopList.js";
+import { confirmModal } from "./modal.js";
+import { openPhotoAnnotator } from "./photoAnnotator.js";
 import { t } from "./i18n.js";
+
+let cleanSnapshot = null;
+
+function serializeEditorState(pane) {
+  if (!pane) return null;
+  const form = pane.querySelector("#step-edit-form");
+  if (!form) return null;
+  const fields = [
+    "#ed-title-zh",
+    "#ed-title-en",
+    "#ed-content-zh",
+    "#ed-content-en",
+    "#ed-warnings-zh",
+    "#ed-warnings-en",
+    "#ed-tool",
+    "#ed-spec",
+    "#ed-duration",
+  ].map((sel) => pane.querySelector(sel)?.value ?? "");
+  const rows = Array.from(pane.querySelectorAll("tr.check-item-row")).map((tr) => [
+    tr.querySelector(".ci-label-zh")?.value ?? "",
+    tr.querySelector(".ci-label-en")?.value ?? "",
+    tr.querySelector(".ci-type")?.value ?? "",
+    tr.querySelector(".ci-unit")?.value ?? "",
+    tr.querySelector(".ci-min")?.value ?? "",
+    tr.querySelector(".ci-max")?.value ?? "",
+    tr.querySelector(".ci-req")?.checked ? "1" : "0",
+  ]);
+  return JSON.stringify({ fields, rows });
+}
+
+function updateDirtyIndicator(pane) {
+  if (!pane) return;
+  const badge = pane.querySelector("#ed-unsaved-badge");
+  if (!badge) return;
+  const dirty = cleanSnapshot !== null && serializeEditorState(pane) !== cleanSnapshot;
+  badge.textContent = t("unsavedBadge");
+  badge.classList.toggle("hidden", !dirty);
+}
+
+export function isStepEditorDirty() {
+  const pane = document.getElementById("step-editor-pane");
+  if (!pane || cleanSnapshot === null) return false;
+  const cur = serializeEditorState(pane);
+  return cur !== null && cur !== cleanSnapshot;
+}
+
+export function resetStepEditorDirty() {
+  const pane = document.getElementById("step-editor-pane");
+  cleanSnapshot = serializeEditorState(pane);
+  updateDirtyIndicator(pane);
+}
 
 function getCheckTypes() {
   return [
@@ -23,13 +76,13 @@ function buildCheckRowHtml(item = {}) {
   const reqChecked = item.required === undefined || item.required === null ? true : Boolean(item.required);
   return `
     <tr class="check-item-row">
-      <td><input type="text" class="ci-label-zh" value="${escapeHtml(item.label_zh || "")}" placeholder="${escapeHtml(t("checkLabelZhPlaceholder"))}"></td>
-      <td><input type="text" class="ci-label-en" value="${escapeHtml(item.label_en || "")}" placeholder="${escapeHtml(t("checkLabelEnPlaceholder"))}"></td>
-      <td class="col-type"><select class="ci-type">${opts}</select></td>
-      <td class="col-unit"><input type="text" class="ci-unit" value="${escapeHtml(item.unit || "")}" placeholder="mm"></td>
-      <td class="col-num"><input type="number" step="any" class="ci-min" value="${item.min_value ?? ""}"></td>
-      <td class="col-num"><input type="number" step="any" class="ci-max" value="${item.max_value ?? ""}"></td>
-      <td class="col-req"><input type="checkbox" class="ci-req"${reqChecked ? " checked" : ""}></td>
+      <td><input type="text" class="ci-label-zh" value="${escapeHtml(item.label_zh || "")}" aria-label="${escapeHtml(t("checkColLabelZh"))}" placeholder="${escapeHtml(t("checkLabelZhPlaceholder"))}"></td>
+      <td><input type="text" class="ci-label-en" value="${escapeHtml(item.label_en || "")}" aria-label="${escapeHtml(t("checkColLabelEn"))}" placeholder="${escapeHtml(t("checkLabelEnPlaceholder"))}"></td>
+      <td class="col-type"><select class="ci-type" aria-label="${escapeHtml(t("checkColType"))}">${opts}</select></td>
+      <td class="col-unit"><input type="text" class="ci-unit" value="${escapeHtml(item.unit || "")}" aria-label="${escapeHtml(t("checkColUnit"))}" placeholder="mm"></td>
+      <td class="col-num"><input type="number" step="any" class="ci-min" value="${item.min_value ?? ""}" aria-label="${escapeHtml(t("checkColMin"))}"></td>
+      <td class="col-num"><input type="number" step="any" class="ci-max" value="${item.max_value ?? ""}" aria-label="${escapeHtml(t("checkColMax"))}"></td>
+      <td class="col-req"><input type="checkbox" class="ci-req" aria-label="${escapeHtml(t("checkColReq"))}"${reqChecked ? " checked" : ""}></td>
       <td class="col-del"><button type="button" class="row-del-btn" title="${escapeHtml(t("checkDeleteRowTitle"))}" aria-label="${escapeHtml(t("checkDeleteRowTitle"))}">${icon("x", 14)}</button></td>
     </tr>`;
 }
@@ -40,13 +93,149 @@ function wireLangTabs(container) {
     tabs.querySelectorAll(".lang-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
         const lang = btn.dataset.lang;
-        tabs.querySelectorAll(".lang-tab").forEach((b) =>
-          b.classList.toggle("active", b.dataset.lang === lang)
-        );
+        tabs.querySelectorAll(".lang-tab").forEach((b) => {
+          const isActive = b.dataset.lang === lang;
+          b.classList.toggle("active", isActive);
+          b.setAttribute("aria-pressed", isActive ? "true" : "false");
+        });
         container.querySelectorAll(`[data-lang-pane="${group}"]`).forEach((el) =>
           el.classList.toggle("hidden", el.dataset.lang !== lang)
         );
       });
+    });
+  });
+}
+
+async function uploadMultipartPhoto(url, method, formData) {
+  const res = await fetch(url, { method, body: formData });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch { /* ignore */ }
+  if (!res.ok) {
+    throw new Error((data && data.error) || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function renderPhotosSection(pane, step, { onStepUpdated, onOpenLightbox, showToast } = {}) {
+  const container = pane.querySelector("#ed-photos-container");
+  if (!container) return;
+
+  const names = step.photo_names || [];
+  if (!names.length) {
+    container.innerHTML = `<span class="muted" style="font-size:13px">${escapeHtml(t("noPhotosTip"))}</span>`;
+    return;
+  }
+
+  container.innerHTML = `<div class="ed-photo-grid">${names
+    .map((n, idx) => {
+      const isPrimary = idx === 0;
+      const primaryTag = isPrimary
+        ? `<span class="ed-photo-primary-tag">${icon("star", 11)}<span>${escapeHtml(t("photoPrimaryBadge"))}</span></span>`
+        : "";
+      const setPrimaryBtn =
+        !isPrimary && names.length > 1
+          ? `<button type="button" class="ed-photo-btn ed-photo-primary" data-name="${escapeHtml(n)}" title="${escapeHtml(t("photoSetPrimaryBtn"))}" aria-label="${escapeHtml(t("photoSetPrimaryBtn"))}">${icon("star", 13)}</button>`
+          : "";
+      return `
+        <div class="ed-photo-card${isPrimary ? " is-primary" : ""}">
+          <div class="ed-photo-img-wrap">
+            <img src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="${escapeHtml(t("photosFieldLabel"))} ${idx + 1}" loading="lazy" decoding="async">
+            ${primaryTag}
+          </div>
+          <div class="ed-photo-actions">
+            <button type="button" class="ed-photo-btn ed-photo-ann" data-name="${escapeHtml(n)}" title="${escapeHtml(t("photoAnnotateBtn"))}">${icon("edit", 13)}<span>${escapeHtml(t("photoAnnotateBtn"))}</span></button>
+            ${setPrimaryBtn}
+            <button type="button" class="ed-photo-btn ed-photo-del" data-name="${escapeHtml(n)}" title="${escapeHtml(t("photoDeleteBtn"))}" aria-label="${escapeHtml(t("photoDeleteBtn"))}">${icon("trash", 13)}</button>
+          </div>
+        </div>`;
+    })
+    .join("")}</div>`;
+
+  // 點圖放大檢視
+  container.querySelectorAll(".ed-photo-img-wrap img").forEach((img) => {
+    img.addEventListener("click", () => {
+      if (onOpenLightbox) onOpenLightbox(`/media/${img.dataset.media}`);
+    });
+  });
+
+  // 標註編輯
+  container.querySelectorAll(".ed-photo-ann").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetName = btn.dataset.name;
+      openPhotoAnnotator({
+        src: `/media/${encodeURIComponent(targetName)}`,
+        showToast,
+        onSave: async (blob, mode) => {
+          const fd = new FormData();
+          fd.append("photo", blob, "annotated.jpg");
+          fd.append("mode", mode);
+          const updated = await uploadMultipartPhoto(
+            `/api/steps/${step.id}/photos/${encodeURIComponent(targetName)}`,
+            "PUT",
+            fd
+          );
+          step.photo_names = updated.photo_names || [];
+          renderPhotosSection(pane, step, { onStepUpdated, onOpenLightbox, showToast });
+          if (onStepUpdated) onStepUpdated(step);
+          if (showToast) {
+            showToast(t(mode === "copy" ? "photoAnnotatedCopyToast" : "photoAnnotatedSavedToast"));
+          }
+        },
+      });
+    });
+  });
+
+  // 設為主圖（排到第 1 張）
+  container.querySelectorAll(".ed-photo-primary").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetName = btn.dataset.name;
+      const cur = step.photo_names || [];
+      const nextOrder = [targetName, ...cur.filter((x) => x !== targetName)];
+      btn.disabled = true;
+      try {
+        const updated = await api(`/api/steps/${step.id}/photos/order`, {
+          method: "PUT",
+          body: { photo_names: nextOrder },
+        });
+        step.photo_names = updated.photo_names || [];
+        renderPhotosSection(pane, step, { onStepUpdated, onOpenLightbox, showToast });
+        if (onStepUpdated) onStepUpdated(step);
+        if (showToast) showToast(t("photoPrimarySavedToast"));
+      } catch (err) {
+        btn.disabled = false;
+        if (showToast) showToast(t("photoOrderFailedToast", { msg: err.message }), true);
+      }
+    });
+  });
+
+  // 刪除單張照片
+  container.querySelectorAll(".ed-photo-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetName = btn.dataset.name;
+      const ok = await confirmModal({
+        title: t("confirmDeletePhotoTitle"),
+        message: t("confirmDeletePhotoMsg"),
+        confirmText: t("confirmDeleteBtn"),
+        cancelText: t("cancel"),
+        danger: true,
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        const updated = await api(
+          `/api/steps/${step.id}/photos/${encodeURIComponent(targetName)}`,
+          { method: "DELETE" }
+        );
+        step.photo_names = updated.photo_names || [];
+        renderPhotosSection(pane, step, { onStepUpdated, onOpenLightbox, showToast });
+        if (onStepUpdated) onStepUpdated(step);
+        if (showToast) showToast(t("photoDeletedToast"));
+      } catch (err) {
+        btn.disabled = false;
+        if (showToast) showToast(t("photoDeleteFailedToast", { msg: err.message }), true);
+      }
     });
   });
 }
@@ -56,6 +245,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
   if (!pane) return;
 
   if (!step) {
+    cleanSnapshot = null;
     pane.innerHTML = `<div class="editor-empty">${escapeHtml(t("editorEmptyTip"))}</div>`;
     return;
   }
@@ -65,18 +255,13 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     ? `<span id="ed-trans-badge" class="badge-ok">${escapeHtml(t("badgeTranslated"))}</span>`
     : `<span id="ed-trans-badge" class="badge-warn">${escapeHtml(t("badgeUntranslated"))}</span>`;
 
-  const photosHtml = (step.photo_names || []).length
-    ? (step.photo_names || [])
-        .map((n) => `<img class="step-thumb" src="/media/${escapeHtml(n)}" data-media="${escapeHtml(n)}" alt="" loading="lazy" decoding="async">`)
-        .join("")
-    : `<span class="muted" style="font-size:13px">${escapeHtml(t("noPhotosTip"))}</span>`;
-
   const rowsHtml = (step.check_items || []).map((ci) => buildCheckRowHtml(ci)).join("");
 
   pane.innerHTML = `
     <div class="editor-step-head">
       <h3><span class="step-seq">${step.seq}</span> ${escapeHtml(t("editorStepHeading"))}</h3>
-      <div style="display:flex;align-items:center;gap:8px">
+      <div class="editor-head-meta">
+        <span id="ed-unsaved-badge" class="badge-warn hidden"></span>
         ${statusBadge}
       </div>
     </div>
@@ -85,42 +270,48 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       <div class="field-group">
         <div class="field-header">
           <span class="field-label">${escapeHtml(t("stepTitleLabel"))}</span>
-          <div class="lang-tabs" data-group="title">
-            <button type="button" class="lang-tab active" data-lang="zh">${escapeHtml(t("langTabZh"))}</button>
-            <button type="button" class="lang-tab" data-lang="en">${escapeHtml(t("langTabEn"))}</button>
+          <div class="lang-tabs" data-group="title" role="group" aria-label="${escapeHtml(t("stepTitleLabel"))}">
+            <button type="button" class="lang-tab active" data-lang="zh" aria-pressed="true">${escapeHtml(t("langTabZh"))}</button>
+            <button type="button" class="lang-tab" data-lang="en" aria-pressed="false">${escapeHtml(t("langTabEn"))}</button>
           </div>
         </div>
         <input id="ed-title-zh" class="editor-input" data-lang-pane="title" data-lang="zh"
+               aria-label="${escapeHtml(t("stepTitleLabel"))} (${escapeHtml(t("langTabZh"))})"
                value="${escapeHtml(step.title_zh || "")}" placeholder="${escapeHtml(t("stepTitleZhPlaceholder"))}" required>
         <input id="ed-title-en" class="editor-input hidden" data-lang-pane="title" data-lang="en"
+               aria-label="${escapeHtml(t("stepTitleLabel"))} (${escapeHtml(t("langTabEn"))})"
                value="${escapeHtml(step.title_en || "")}" placeholder="${escapeHtml(t("stepTitleEnPlaceholder"))}">
       </div>
 
       <div class="field-group">
         <div class="field-header">
           <span class="field-label">${escapeHtml(t("stepContentLabel"))}</span>
-          <div class="lang-tabs" data-group="content">
-            <button type="button" class="lang-tab active" data-lang="zh">${escapeHtml(t("langTabZh"))}</button>
-            <button type="button" class="lang-tab" data-lang="en">${escapeHtml(t("langTabEn"))}</button>
+          <div class="lang-tabs" data-group="content" role="group" aria-label="${escapeHtml(t("stepContentLabel"))}">
+            <button type="button" class="lang-tab active" data-lang="zh" aria-pressed="true">${escapeHtml(t("langTabZh"))}</button>
+            <button type="button" class="lang-tab" data-lang="en" aria-pressed="false">${escapeHtml(t("langTabEn"))}</button>
           </div>
         </div>
         <textarea id="ed-content-zh" class="editor-textarea" rows="5" data-lang-pane="content" data-lang="zh"
+                  aria-label="${escapeHtml(t("stepContentLabel"))} (${escapeHtml(t("langTabZh"))})"
                   placeholder="${escapeHtml(t("stepContentZhPlaceholder"))}">${escapeHtml(step.content_zh || "")}</textarea>
         <textarea id="ed-content-en" class="editor-textarea hidden" rows="5" data-lang-pane="content" data-lang="en"
+                  aria-label="${escapeHtml(t("stepContentLabel"))} (${escapeHtml(t("langTabEn"))})"
                   placeholder="${escapeHtml(t("stepContentEnPlaceholder"))}">${escapeHtml(step.content_en || "")}</textarea>
       </div>
 
       <div class="field-group">
         <div class="field-header">
           <span class="field-label">${escapeHtml(t("stepWarningsLabel"))}</span>
-          <div class="lang-tabs" data-group="warnings">
-            <button type="button" class="lang-tab active" data-lang="zh">${escapeHtml(t("langTabZh"))}</button>
-            <button type="button" class="lang-tab" data-lang="en">${escapeHtml(t("langTabEn"))}</button>
+          <div class="lang-tabs" data-group="warnings" role="group" aria-label="${escapeHtml(t("stepWarningsLabel"))}">
+            <button type="button" class="lang-tab active" data-lang="zh" aria-pressed="true">${escapeHtml(t("langTabZh"))}</button>
+            <button type="button" class="lang-tab" data-lang="en" aria-pressed="false">${escapeHtml(t("langTabEn"))}</button>
           </div>
         </div>
         <textarea id="ed-warnings-zh" class="editor-textarea" rows="2" data-lang-pane="warnings" data-lang="zh"
+                  aria-label="${escapeHtml(t("stepWarningsLabel"))} (${escapeHtml(t("langTabZh"))})"
                   placeholder="${escapeHtml(t("stepWarningsZhPlaceholder"))}">${escapeHtml(step.warnings_zh || "")}</textarea>
         <textarea id="ed-warnings-en" class="editor-textarea hidden" rows="2" data-lang-pane="warnings" data-lang="en"
+                  aria-label="${escapeHtml(t("stepWarningsLabel"))} (${escapeHtml(t("langTabEn"))})"
                   placeholder="${escapeHtml(t("stepWarningsEnPlaceholder"))}">${escapeHtml(step.warnings_en || "")}</textarea>
       </div>
 
@@ -140,8 +331,20 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       </div>
 
       <div class="field-group">
-        <span class="field-label">${escapeHtml(t("photosFieldLabel"))}</span>
-        <div class="step-photos">${photosHtml}</div>
+        <div class="field-header">
+          <span class="field-label">${escapeHtml(t("photosFieldLabel"))}</span>
+          <div class="ed-photo-toolbar">
+            <label class="btn-ghost">
+              ${icon("camera", 15)}<span>${escapeHtml(t("addPhotoCameraBtn"))}</span>
+              <input type="file" accept="image/*" capture="environment" class="ed-add-photo-input sr-only" aria-label="${escapeHtml(t("addPhotoCameraBtn"))}">
+            </label>
+            <label class="btn-ghost">
+              ${icon("image", 15)}<span>${escapeHtml(t("addPhotoGalleryBtn"))}</span>
+              <input type="file" accept="image/*" multiple class="ed-add-photo-input sr-only" aria-label="${escapeHtml(t("addPhotoGalleryBtn"))}">
+            </label>
+          </div>
+        </div>
+        <div id="ed-photos-container"></div>
       </div>
 
       <div class="editor-action-bar">
@@ -182,13 +385,27 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
   `;
 
   wireLangTabs(pane);
+  renderPhotosSection(pane, step, { onStepUpdated, onOpenLightbox, showToast });
 
-  // 照片燈箱
-  pane.querySelectorAll(".step-thumb").forEach((img) =>
-    img.addEventListener("click", () => {
-      if (onOpenLightbox) onOpenLightbox(`/media/${img.dataset.media}`);
-    })
-  );
+  // 補傳新照片（拍照 / 相簿多選）
+  pane.querySelectorAll(".ed-add-photo-input").forEach((inp) => {
+    inp.addEventListener("change", async () => {
+      const files = Array.from(inp.files || []).filter((f) => f && f.size > 0);
+      inp.value = "";
+      if (!files.length) return;
+      const fd = new FormData();
+      files.forEach((f, idx) => fd.append("photo", f, f.name || `photo_${idx + 1}.jpg`));
+      try {
+        const updated = await uploadMultipartPhoto(`/api/steps/${step.id}/photos`, "POST", fd);
+        step.photo_names = updated.photo_names || [];
+        renderPhotosSection(pane, step, { onStepUpdated, onOpenLightbox, showToast });
+        if (onStepUpdated) onStepUpdated(step);
+        if (showToast) showToast(t("photoUploadedToast"));
+      } catch (err) {
+        if (showToast) showToast(t("photoUploadFailedToast", { msg: err.message }), true);
+      }
+    });
+  });
 
   // 儲存步驟
   const saveForm = pane.querySelector("#step-edit-form");
@@ -222,6 +439,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       const updated = await api(`/api/steps/${step.id}`, { method: "PUT", body });
       Object.assign(step, updated);
       if (onStepUpdated) onStepUpdated(updated);
+      resetStepEditorDirty();
       promptTransBtn.classList.remove("hidden");
       promptTransBtn.textContent = t("promptTranslateBtn");
       transStatus.textContent = t("stepSavedHint");
@@ -265,7 +483,10 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
   // 自檢項目表格
   const tbody = pane.querySelector("#ci-tbody");
   function wireRowDelete(tr) {
-    tr.querySelector(".row-del-btn").addEventListener("click", () => tr.remove());
+    tr.querySelector(".row-del-btn").addEventListener("click", () => {
+      tr.remove();
+      updateDirtyIndicator(pane);
+    });
   }
   tbody.querySelectorAll("tr").forEach(wireRowDelete);
 
@@ -275,8 +496,13 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     const tr = tmp.firstElementChild;
     wireRowDelete(tr);
     tbody.appendChild(tr);
+    updateDirtyIndicator(pane);
     tr.querySelector(".ci-label-zh").focus();
   });
+
+  pane.addEventListener("input", () => updateDirtyIndicator(pane));
+  pane.addEventListener("change", () => updateDirtyIndicator(pane));
+  resetStepEditorDirty();
 
   const ciSaveBtn = pane.querySelector("#ci-save-btn");
   ciSaveBtn.addEventListener("click", async () => {
@@ -310,6 +536,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       });
       step.check_items = res.items || [];
       if (onStepUpdated) onStepUpdated(step);
+      resetStepEditorDirty();
       if (showToast) showToast(t("checkItemsSavedToast", { count: step.check_items.length }));
     } catch (err) {
       if (showToast) showToast(t("checkItemsSaveFailedToast", { msg: err.message }), true);

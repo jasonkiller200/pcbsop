@@ -442,3 +442,102 @@ def test_translate_status_endpoint(client, monkeypatch):
     assert r_down.status_code == 200
     assert r_down.get_json()["ok"] is False
     assert "detail" in r_down.get_json()
+
+
+def test_step_photos_manage_annotate_and_revision_safety(client, tmp_path):
+    import os
+
+    _login(client)
+    sop = client.post("/api/sops", json={"title_zh": "照片編輯測試"}).get_json()
+
+    # 1. 快速加步驟支援一次選多張相簿圖
+    st = client.post(
+        f"/api/sops/{sop['id']}/steps",
+        data={
+            "title": "安裝感測器",
+            "content": "確認間隙",
+            "photo": [
+                (io.BytesIO(b"img-a"), "a.jpg"),
+                (io.BytesIO(b"img-b"), "b.png"),
+            ],
+        },
+        content_type="multipart/form-data",
+    ).get_json()
+    assert len(st["photo_names"]) == 2
+    p_a, p_b = st["photo_names"]
+    media_dir = tmp_path / "media"
+    assert os.path.isfile(media_dir / p_a)
+    assert os.path.isfile(media_dir / p_b)
+
+    # 2. 發佈 v1（鎖定 p_a, p_b 為歷史修訂引用）
+    pub = client.post(f"/api/sops/{sop['id']}/publish", json={"note": "v1"}).get_json()
+    assert pub["published_revision"] == 1
+
+    # 取得發佈後的新草稿步驟 id
+    detail = client.get(f"/api/sops/{sop['id']}").get_json()
+    draft_step_id = detail["steps"][0]["id"]
+    assert draft_step_id != st["id"]
+
+    # 3. 禁止直接改動已發佈歷史修訂的舊 step_id → 400
+    res_frozen = client.delete(f"/api/steps/{st['id']}/photos/{p_a}")
+    assert res_frozen.status_code == 400
+
+    # 4. 在新草稿補傳第 3 張照片
+    r_add = client.post(
+        f"/api/steps/{draft_step_id}/photos",
+        data={"photo": (io.BytesIO(b"img-c"), "c.jpg")},
+        content_type="multipart/form-data",
+    )
+    assert r_add.status_code == 201
+    names3 = r_add.get_json()["photo_names"]
+    assert len(names3) == 3
+    p_c = names3[2]
+
+    # 5. 將 p_c 設為主圖（排第 1 張）
+    r_ord = client.put(
+        f"/api/steps/{draft_step_id}/photos/order",
+        json={"photo_names": [p_c, p_a, p_b]},
+    )
+    assert r_ord.status_code == 200
+    assert r_ord.get_json()["photo_names"] == [p_c, p_a, p_b]
+
+    # 6. 標註另存新圖（mode=copy）：保留 p_c 並在後方插入新圖 p_c_copy
+    r_copy = client.put(
+        f"/api/steps/{draft_step_id}/photos/{p_c}",
+        data={"mode": "copy", "photo": (io.BytesIO(b"img-c-ann"), "annotated.jpg")},
+        content_type="multipart/form-data",
+    )
+    assert r_copy.status_code == 200
+    names4 = r_copy.get_json()["photo_names"]
+    assert len(names4) == 4
+    p_c_copy = names4[1]
+    assert names4[0] == p_c and p_c_copy != p_c
+
+    # 7. 標註覆蓋 p_a（mode=replace）：因為 v1 仍引用 p_a，實體檔 p_a 必須保留！
+    r_rep_a = client.put(
+        f"/api/steps/{draft_step_id}/photos/{p_a}",
+        data={"mode": "replace", "photo": (io.BytesIO(b"img-a-ann"), "annotated.jpg")},
+        content_type="multipart/form-data",
+    )
+    assert r_rep_a.status_code == 200
+    assert p_a not in r_rep_a.get_json()["photo_names"]
+    assert os.path.isfile(media_dir / p_a)  # v1 快照保護生效
+
+    # 8. 標註覆蓋僅草稿擁有的 p_c（mode=replace）：舊檔 p_c 無其他修訂引用，自動清除！
+    r_rep_c = client.put(
+        f"/api/steps/{draft_step_id}/photos/{p_c}",
+        data={"mode": "replace", "photo": (io.BytesIO(b"img-c-v2"), "annotated.jpg")},
+        content_type="multipart/form-data",
+    )
+    assert r_rep_c.status_code == 200
+    assert not os.path.isfile(media_dir / p_c)
+
+    # 9. 刪除單張照片：刪除 v1 仍引用的 p_b（保留檔案）與僅草稿擁有的 p_c_copy（清除檔案）
+    r_del_b = client.delete(f"/api/steps/{draft_step_id}/photos/{p_b}")
+    assert r_del_b.status_code == 200
+    assert os.path.isfile(media_dir / p_b)
+
+    r_del_copy = client.delete(f"/api/steps/{draft_step_id}/photos/{p_c_copy}")
+    assert r_del_copy.status_code == 200
+    assert not os.path.isfile(media_dir / p_c_copy)
+

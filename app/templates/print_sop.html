@@ -36,7 +36,10 @@
       background: #ffffff;
       color: #111827;
     }
-    .btn-primary { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+    .btn:hover { background: #f3f4f6; }
+    .btn:focus-visible { outline: 2px solid #334155; outline-offset: 2px; }
+    .btn-primary { background: #334155; border-color: #334155; color: #ffffff; }
+    .btn-primary:hover { background: #1e293b; border-color: #1e293b; }
     .sheet {
       max-width: 210mm;
       margin: 16px auto;
@@ -208,7 +211,7 @@
 
             {% if st.warnings_zh or st.warnings_en %}
             <div class="step-warn">
-              <strong>⚠ 注意事項 / Warning：</strong>
+              <strong style="display:inline-flex;align-items:center;gap:4px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>注意事項 / Warning：</span></strong>
               {% if st.warnings_zh %}<div>{{ st.warnings_zh }}</div>{% endif %}
               {% if st.warnings_en %}<div>{{ st.warnings_en }}</div>{% endif %}
             </div>

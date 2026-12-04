@@ -5,7 +5,7 @@ import { state } from "../state.js";
 import { outboxAdd, outboxGetAll, syncOutbox, uuid } from "../offlineStore.js";
 import { createDictation } from "../voice.js";
 import { escapeHtml } from "./sopList.js";
-import { renderStepEditor } from "./stepEditor.js";
+import { isStepEditorDirty, renderStepEditor, resetStepEditorDirty } from "./stepEditor.js";
 import {
   closeRevisionPanel,
   exitRevisionReadonly,
@@ -19,7 +19,7 @@ import { getLang, pickLang, t } from "./i18n.js";
 let dictation = null;
 let voiceTarget = null; // 'title' | 'content' | null
 let voiceBaseText = "";
-let currentPhoto = null;
+let currentPhotos = []; // Array<{ file: File, url: string }>
 let currentSop = null;
 let toastTimer = null;
 let draggedStepId = null;
@@ -31,6 +31,19 @@ let engineTitle = "";
 let translateAllBusy = false;
 
 const $ = (id) => document.getElementById(id);
+
+export async function confirmDiscardIfDirty() {
+  if (!isStepEditorDirty()) return true;
+  const discard = await confirmModal({
+    title: t("unsavedDiscardTitle"),
+    message: t("unsavedDiscardMsg"),
+    confirmText: t("discardLeaveBtn"),
+    cancelText: t("cancel"),
+    danger: true,
+  });
+  if (discard) resetStepEditorDirty();
+  return Boolean(discard);
+}
 
 export function setOnReturnToList(fn) {
   onReturnToList = fn;
@@ -79,6 +92,9 @@ export function showList() {
   closeRevisionPanel();
   exitRevisionReadonly();
   $("sop-meta-form").classList.add("hidden");
+  const editSopBtn = $("edit-sop-btn");
+  if (editSopBtn) editSopBtn.setAttribute("aria-expanded", "false");
+  resetStepEditorDirty();
   currentSop = null;
   state.currentSop = null;
   state.selectedStepId = null;
@@ -129,9 +145,9 @@ function renderSopHeader() {
   ].filter(Boolean);
   $("sop-detail-sub").textContent = subParts.join(" ・ ");
 
-  const transAllBtn = $("translate-all-btn");
-  if (transAllBtn) {
-    transAllBtn.textContent = translateAllBusy ? t("translatingBtn") : t("translateAllBtn");
+  const transAllLabel = $("translate-all-btn-label") || $("translate-all-btn");
+  if (transAllLabel) {
+    transAllLabel.textContent = translateAllBusy ? t("translatingBtn") : t("translateAllBtn");
   }
 }
 
@@ -155,7 +171,11 @@ async function checkEngineStatus() {
   renderEngineBadge();
 }
 
-function selectStep(stepId) {
+async function selectStep(stepId, { fromUserClick = false } = {}) {
+  if (fromUserClick && stepId !== state.selectedStepId) {
+    const ok = await confirmDiscardIfDirty();
+    if (!ok) return;
+  }
   state.selectedStepId = stepId;
   const step = (state.steps || []).find((s) => s.id === stepId) || null;
   renderSteps();
@@ -168,6 +188,13 @@ function selectStep(stepId) {
     onOpenLightbox: openLightbox,
     showToast,
   });
+  if (fromUserClick && typeof window !== "undefined" && window.innerWidth < 900) {
+    const pane = $("step-editor-pane");
+    if (pane) {
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      pane.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    }
+  }
 }
 
 export async function openSop(id, { preserveSeq = null } = {}) {
@@ -180,6 +207,8 @@ export async function openSop(id, { preserveSeq = null } = {}) {
   closeRevisionPanel();
   exitRevisionReadonly();
   $("sop-meta-form").classList.add("hidden");
+  const editSopBtn = $("edit-sop-btn");
+  if (editSopBtn) editSopBtn.setAttribute("aria-expanded", "false");
   renderSopHeader();
 
   // 決定選中哪一個步驟
@@ -295,13 +324,13 @@ function renderSteps() {
     // 點選／鍵盤載入右側編輯器
     item.addEventListener("click", (e) => {
       if (e.target.closest(".step-item-actions") || e.target.closest(".step-thumb-sm")) return;
-      selectStep(st.id);
+      selectStep(st.id, { fromUserClick: true });
     });
     item.addEventListener("keydown", (e) => {
       if (e.target !== item) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        selectStep(st.id);
+        selectStep(st.id, { fromUserClick: true });
       }
     });
 
@@ -408,11 +437,16 @@ $("print-sop-btn").addEventListener("click", () => {
 });
 
 // SOP 主檔編輯（標題/機型）
+function setSopMetaFormOpen(opening) {
+  const form = $("sop-meta-form");
+  const btn = $("edit-sop-btn");
+  form.classList.toggle("hidden", !opening);
+  if (btn) btn.setAttribute("aria-expanded", opening ? "true" : "false");
+}
 $("edit-sop-btn").addEventListener("click", () => {
   if (!currentSop) return;
-  const form = $("sop-meta-form");
-  const opening = form.classList.contains("hidden");
-  form.classList.toggle("hidden", !opening);
+  const opening = $("sop-meta-form").classList.contains("hidden");
+  setSopMetaFormOpen(opening);
   if (opening) {
     $("sop-meta-title-zh").value = currentSop.title_zh || "";
     $("sop-meta-title-en").value = currentSop.title_en || "";
@@ -420,7 +454,7 @@ $("edit-sop-btn").addEventListener("click", () => {
     $("sop-meta-title-zh").focus();
   }
 });
-$("sop-meta-cancel").addEventListener("click", () => $("sop-meta-form").classList.add("hidden"));
+$("sop-meta-cancel").addEventListener("click", () => setSopMetaFormOpen(false));
 $("sop-meta-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!currentSop) return;
@@ -436,7 +470,7 @@ $("sop-meta-form").addEventListener("submit", async (e) => {
     currentSop = updated;
     state.currentSop = updated;
     renderSopHeader();
-    $("sop-meta-form").classList.add("hidden");
+    setSopMetaFormOpen(false);
     showToast(t("sopMetaUpdatedToast"));
   } catch (err) {
     showToast(t("updateFailedToast", { msg: err.message }), true);
@@ -493,9 +527,10 @@ $("revisions-btn").addEventListener("click", () => {
 $("translate-all-btn").addEventListener("click", async () => {
   if (!currentSop) return;
   const btn = $("translate-all-btn");
+  const labelEl = $("translate-all-btn-label") || btn;
   translateAllBusy = true;
   btn.disabled = true;
-  btn.textContent = t("translatingBtn");
+  labelEl.textContent = t("translatingBtn");
   try {
     const res = await api(`/api/sops/${currentSop.id}/translate-all`, { method: "POST" });
     await openSop(currentSop.id);
@@ -508,7 +543,7 @@ $("translate-all-btn").addEventListener("click", async () => {
   } finally {
     translateAllBusy = false;
     btn.disabled = false;
-    btn.textContent = t("translateAllBtn");
+    labelEl.textContent = t("translateAllBtn");
   }
 });
 
@@ -618,27 +653,68 @@ function initVoice() {
   syncVoiceButtonsUi();
 }
 
-// M1 照片
+// M1 照片（支援相機拍照 + 手機相簿多選）
 const photoInput = $("capture-photo-input");
-const photoPreview = $("capture-photo-preview");
+const galleryInput = $("capture-gallery-input");
+const photoListEl = $("capture-photo-list");
 const photoRemove = $("capture-photo-remove");
-photoInput.addEventListener("change", () => {
-  currentPhoto = photoInput.files && photoInput.files[0] ? photoInput.files[0] : null;
-  if (currentPhoto) {
-    photoPreview.src = URL.createObjectURL(currentPhoto);
-    photoPreview.classList.remove("hidden");
-    photoRemove.classList.remove("hidden");
-  } else {
-    photoPreview.classList.add("hidden");
-    photoRemove.classList.add("hidden");
+
+function renderCapturePreviews() {
+  if (!photoListEl) return;
+  photoListEl.innerHTML = "";
+  const hasAny = currentPhotos.length > 0;
+  photoListEl.classList.toggle("hidden", !hasAny);
+  if (photoRemove) photoRemove.classList.toggle("hidden", !hasAny);
+
+  currentPhotos.forEach((entry, idx) => {
+    const wrap = document.createElement("div");
+    wrap.className = "capture-preview-item";
+    wrap.innerHTML = `
+      <img class="photo-preview" src="${entry.url}" alt="${escapeHtml(t("capturePhotoAlt"))} ${idx + 1}">
+      <button type="button" class="capture-preview-del" aria-label="${escapeHtml(t("captureRemoveOnePhoto"))}" title="${escapeHtml(t("captureRemoveOnePhoto"))}">${icon("x", 13)}</button>
+    `;
+    wrap.querySelector(".photo-preview").addEventListener("click", () => openLightbox(entry.url));
+    wrap.querySelector(".capture-preview-del").addEventListener("click", () => {
+      URL.revokeObjectURL(entry.url);
+      currentPhotos.splice(idx, 1);
+      renderCapturePreviews();
+    });
+    photoListEl.appendChild(wrap);
+  });
+}
+
+function clearAllCapturePhotos() {
+  currentPhotos.forEach((p) => URL.revokeObjectURL(p.url));
+  currentPhotos = [];
+  if (photoInput) photoInput.value = "";
+  if (galleryInput) galleryInput.value = "";
+  renderCapturePreviews();
+}
+
+function appendCaptureFiles(fileList) {
+  const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
+  if (!files.length) return;
+  for (const file of files) {
+    currentPhotos.push({ file, url: URL.createObjectURL(file) });
   }
-});
-photoRemove.addEventListener("click", () => {
-  photoInput.value = "";
-  currentPhoto = null;
-  photoPreview.classList.add("hidden");
-  photoRemove.classList.add("hidden");
-});
+  renderCapturePreviews();
+}
+
+if (photoInput) {
+  photoInput.addEventListener("change", () => {
+    appendCaptureFiles(photoInput.files);
+    photoInput.value = "";
+  });
+}
+if (galleryInput) {
+  galleryInput.addEventListener("change", () => {
+    appendCaptureFiles(galleryInput.files);
+    galleryInput.value = "";
+  });
+}
+if (photoRemove) {
+  photoRemove.addEventListener("click", () => clearAllCapturePhotos());
+}
 
 // M1 快速儲存新步驟
 async function postStep(fd) {
@@ -666,7 +742,9 @@ $("capture-form").addEventListener("submit", async (e) => {
       const fd = new FormData();
       fd.append("title", title);
       fd.append("content", content);
-      if (currentPhoto) fd.append("photo", currentPhoto, "step.jpg");
+      currentPhotos.forEach((entry, idx) => {
+        fd.append("photo", entry.file, entry.file.name || `step_${idx + 1}.jpg`);
+      });
       fd.append("client_uuid", client_uuid);
       createdStep = await postStep(fd);
     } else {
@@ -675,7 +753,8 @@ $("capture-form").addEventListener("submit", async (e) => {
         sopId: currentSop.id,
         title,
         content,
-        photo: currentPhoto,
+        photos: currentPhotos.map((entry) => entry.file),
+        photo: currentPhotos[0] ? currentPhotos[0].file : null,
         photoName: "step.jpg",
         createdAt: new Date().toISOString(),
       });
@@ -688,9 +767,7 @@ $("capture-form").addEventListener("submit", async (e) => {
   }
 
   e.target.reset();
-  currentPhoto = null;
-  photoPreview.classList.add("hidden");
-  photoRemove.classList.add("hidden");
+  clearAllCapturePhotos();
   $("voice-title-interim").classList.add("hidden");
   $("voice-interim").classList.add("hidden");
   if (createdStep && createdStep.id) {
@@ -764,6 +841,21 @@ $("lightbox").addEventListener("click", (e) => {
   if (e.target.id === "lightbox") closeLightbox();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeLightbox();
+  const lb = $("lightbox");
+  if (!lb || lb.classList.contains("hidden")) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeLightbox();
+    return;
+  }
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const closeBtn = $("lightbox-close");
+    if (closeBtn) closeBtn.focus();
+  }
 });
-$("back-btn").addEventListener("click", showList);
+$("back-btn").addEventListener("click", async () => {
+  const ok = await confirmDiscardIfDirty();
+  if (!ok) return;
+  showList();
+});

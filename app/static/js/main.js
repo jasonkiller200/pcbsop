@@ -1,10 +1,12 @@
 /** 主程式入口：登入態判斷 + 模式路由（M1/M2 SOP 管理、M3 模式 C 裝配執行、M4 AI/備份/全模式 i18n/PWA）。 */
 import { api } from "./api.js";
 import { state } from "./state.js";
-import { hydrateIcons } from "./icons.js";
+import { hydrateIcons, icon } from "./icons.js";
 import { initPwa } from "./pwa.js";
+import { initTheme } from "./ui/theme.js";
 import { loadSops } from "./ui/sopList.js";
 import {
+  confirmDiscardIfDirty,
   initOutbox,
   openSop,
   runOutboxSync,
@@ -24,6 +26,9 @@ import { applyI18nToDom, getLang, initLang, setLang, t } from "./ui/i18n.js";
 const loginView = document.getElementById("login-view");
 const appView = document.getElementById("app-view");
 const loginForm = document.getElementById("login-form");
+const loginPassword = document.getElementById("login-password");
+const loginPwToggle = document.getElementById("login-pw-toggle");
+const loginSubmitBtn = document.getElementById("login-submit-btn");
 const loginError = document.getElementById("login-error");
 const meDisplay = document.getElementById("me-display");
 const logoutBtn = document.getElementById("logout-btn");
@@ -65,12 +70,32 @@ async function loadBackupInfo() {
   renderBackupStatus();
 }
 
+function syncPwToggleUi() {
+  if (!loginPwToggle || !loginPassword) return;
+  const shown = loginPassword.type === "text";
+  const label = t(shown ? "hidePassword" : "showPassword");
+  loginPwToggle.setAttribute("aria-pressed", shown ? "true" : "false");
+  loginPwToggle.setAttribute("aria-label", label);
+  loginPwToggle.title = label;
+  loginPwToggle.innerHTML = icon(shown ? "eyeOff" : "eye", 18);
+}
+
+if (loginPwToggle && loginPassword) {
+  loginPwToggle.addEventListener("click", () => {
+    loginPassword.type = loginPassword.type === "password" ? "text" : "password";
+    syncPwToggleUi();
+  });
+}
+
 function syncLangButtons() {
   const lang = getLang();
   langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.lang === lang);
+    const active = btn.dataset.lang === lang;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
   });
   applyI18nToDom();
+  syncPwToggleUi();
   topbarTitle.textContent = currentMode === "checklist" ? t("modeTitle") : t("appTitle");
   renderBackupStatus();
 }
@@ -102,6 +127,7 @@ backupBtn.addEventListener("click", async () => {
 
 function showLogin() {
   closeAiDrawer();
+  if (loginPassword) loginPassword.type = "password";
   loginView.classList.remove("hidden");
   appView.classList.add("hidden");
   backupWrap.classList.add("hidden");
@@ -109,6 +135,7 @@ function showLogin() {
   lastBackupMtime = null;
   resetChecklistState();
   applyI18nToDom();
+  syncPwToggleUi();
 }
 
 async function switchToChecklist() {
@@ -120,7 +147,9 @@ async function switchToChecklist() {
   checklistView.classList.remove("hidden");
   backupWrap.classList.add("hidden");
   navSopBtn.classList.remove("active");
+  navSopBtn.removeAttribute("aria-current");
   navChecklistBtn.classList.add("active");
+  navChecklistBtn.setAttribute("aria-current", "page");
   syncLangButtons();
   await enterChecklist();
 }
@@ -134,7 +163,9 @@ async function switchToSopManager() {
     loadBackupInfo();
   }
   navSopBtn.classList.add("active");
+  navSopBtn.setAttribute("aria-current", "page");
   navChecklistBtn.classList.remove("active");
+  navChecklistBtn.removeAttribute("aria-current");
   syncLangButtons();
   await enterAdminSop();
 }
@@ -178,38 +209,52 @@ async function enterAdminSop() {
   showList();
 }
 
-navSopBtn.addEventListener("click", () => {
+navSopBtn.addEventListener("click", async () => {
   if (state.me && state.me.role === "admin") {
+    if (currentMode === "sop") {
+      const ok = await confirmDiscardIfDirty();
+      if (!ok) return;
+    }
     switchToSopManager();
   }
 });
 
-navChecklistBtn.addEventListener("click", () => {
+navChecklistBtn.addEventListener("click", async () => {
   if (state.me) {
+    if (currentMode === "sop") {
+      const ok = await confirmDiscardIfDirty();
+      if (!ok) return;
+    }
     switchToChecklist();
   }
 });
 
 function wireSopForm(open) {
   const form = document.getElementById("new-sop-form");
-  document.getElementById("new-sop-btn").addEventListener("click", () =>
-    form.classList.toggle("hidden")
-  );
-  document.getElementById("new-sop-cancel").addEventListener("click", () =>
-    form.classList.add("hidden")
-  );
+  const newSopBtn = document.getElementById("new-sop-btn");
+  const submitBtn = document.getElementById("new-sop-submit");
+  const setOpen = (opening) => {
+    form.classList.toggle("hidden", !opening);
+    if (newSopBtn) newSopBtn.setAttribute("aria-expanded", opening ? "true" : "false");
+    if (opening) document.getElementById("new-sop-title")?.focus();
+  };
+  newSopBtn.addEventListener("click", () => setOpen(form.classList.contains("hidden")));
+  document.getElementById("new-sop-cancel").addEventListener("click", () => setOpen(false));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const title = document.getElementById("new-sop-title").value.trim();
     const machine_model = document.getElementById("new-sop-model").value.trim();
     if (!title) return;
+    if (submitBtn) submitBtn.disabled = true;
     try {
       const created = await api("/api/sops", { method: "POST", body: { title_zh: title, machine_model } });
       form.reset();
-      form.classList.add("hidden");
+      setOpen(false);
       open(created.id);
     } catch (err) {
       showToast(t("createSopFailed", { msg: err.message }), true);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 }
@@ -218,14 +263,25 @@ loginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   loginError.classList.add("hidden");
   const username = document.getElementById("login-username").value.trim();
-  const password = document.getElementById("login-password").value;
+  const password = loginPassword.value;
+  if (loginSubmitBtn) {
+    loginSubmitBtn.disabled = true;
+    loginSubmitBtn.textContent = t("loginSigningIn");
+  }
   try {
     const me = await api("/api/login", { method: "POST", body: { username, password } });
     loginForm.reset();
+    loginPassword.type = "password";
+    syncPwToggleUi();
     await showApp(me);
   } catch (err) {
     loginError.textContent = err.message || t("loginFailed");
     loginError.classList.remove("hidden");
+  } finally {
+    if (loginSubmitBtn) {
+      loginSubmitBtn.disabled = false;
+      loginSubmitBtn.textContent = t("loginBtn");
+    }
   }
 });
 
@@ -236,8 +292,9 @@ logoutBtn.addEventListener("click", async () => {
   showLogin();
 });
 
-// 渲染靜態 HTML SVG 圖示
+// 渲染靜態 HTML SVG 圖示與深淺主題切換器
 hydrateIcons();
+initTheme();
 
 // 初始化 PWA（SW 註冊、離線狀態 badge、重連自動同步 outbox）
 initPwa({

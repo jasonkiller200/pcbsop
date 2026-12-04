@@ -17,9 +17,15 @@ function typeShortLabel(type) {
   return map[type] || type;
 }
 
+function syncRevisionsAriaExpanded(expanded) {
+  const btn = document.getElementById("revisions-btn");
+  if (btn) btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+}
+
 export function closeRevisionPanel() {
   const panel = document.getElementById("revision-panel");
   if (panel) panel.classList.add("hidden");
+  syncRevisionsAriaExpanded(false);
 }
 
 export async function toggleRevisionPanel(sopId, { onSelectRevision, showToast } = {}) {
@@ -27,10 +33,12 @@ export async function toggleRevisionPanel(sopId, { onSelectRevision, showToast }
   if (!panel) return;
   if (!panel.classList.contains("hidden")) {
     panel.classList.add("hidden");
+    syncRevisionsAriaExpanded(false);
     return;
   }
   panel.innerHTML = `<p class="muted" style="font-size:13px">${escapeHtml(t("revisionsLoading"))}</p>`;
   panel.classList.remove("hidden");
+  syncRevisionsAriaExpanded(true);
   try {
     const revs = await api(`/api/sops/${sopId}/revisions`);
     if (!revs.length) {
@@ -74,6 +82,7 @@ export async function toggleRevisionPanel(sopId, { onSelectRevision, showToast }
     });
   } catch (err) {
     panel.classList.add("hidden");
+    syncRevisionsAriaExpanded(false);
     if (showToast) showToast(t("revisionsLoadFailed", { msg: err.message }), true);
   }
 }
@@ -169,7 +178,7 @@ function renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox } = 
         <div class="revision-banner-title">${icon("lock", 16)}<span>${escapeHtml(t("revisionReadonlyBanner", { rev: data.revision }))}</span></div>
         <div class="revision-banner-sub">${escapeHtml(data.note || t("revisionNoNote"))}${dt ? " ・ " + escapeHtml(dt) : ""}</div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div class="ro-banner-actions">
         <button type="button" id="ro-print-btn" class="btn-ghost">${icon("printer", 16)}<span>${escapeHtml(t("printSop"))}</span></button>
         <button type="button" id="back-to-draft-btn" class="btn-primary">${escapeHtml(t("backToDraftBtn"))}</button>
       </div>

@@ -14,6 +14,7 @@ const viewEl = () => document.getElementById("checklist-view");
 let mode = "list"; // 'list' | 'exec' | 'detail'
 let statusFilter = ""; // '' | 'in_progress' | 'passed' | 'failed'
 let workOrders = [];
+let woSummary = { total: 0, in_progress: 0, passed: 0, failed: 0 };
 let publishedSops = [];
 let activeWo = null;
 let activeStepIdx = 0;
@@ -130,12 +131,23 @@ function renderToleranceHint(ci) {
 
 async function loadListData() {
   const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : "";
-  const [woList, sopList] = await Promise.all([
+  const reqs = [
     api(`/api/work-orders${qs}`),
     api("/api/sops"),
-  ]);
+  ];
+  if (statusFilter) {
+    reqs.push(api("/api/work-orders"));
+  }
+  const [woList, sopList, allList] = await Promise.all(reqs);
   workOrders = woList || [];
   publishedSops = (sopList || []).filter((s) => Number(s.current_revision || 0) > 0);
+  const full = statusFilter ? (allList || []) : workOrders;
+  woSummary = {
+    total: full.length,
+    in_progress: full.filter((w) => w.status === "in_progress").length,
+    passed: full.filter((w) => w.status === "passed").length,
+    failed: full.filter((w) => w.status === "failed").length,
+  };
 }
 
 export async function refreshChecklistView() {
@@ -190,6 +202,7 @@ export function resetChecklistState() {
   mode = "list";
   statusFilter = "";
   workOrders = [];
+  woSummary = { total: 0, in_progress: 0, passed: 0, failed: 0 };
   publishedSops = [];
   activeWo = null;
   activeStepIdx = 0;
@@ -222,7 +235,7 @@ function renderListView() {
   const filterHtml = filters
     .map(
       (f) =>
-        `<button type="button" class="wo-filter-btn${statusFilter === f.key ? " active" : ""}" data-status="${f.key}">${escapeHtml(f.label)}</button>`
+        `<button type="button" class="wo-filter-btn${statusFilter === f.key ? " active" : ""}" data-status="${f.key}" aria-pressed="${statusFilter === f.key ? "true" : "false"}">${escapeHtml(f.label)}</button>`
     )
     .join("");
 
@@ -254,46 +267,72 @@ function renderListView() {
       </form>`
     : "";
 
+  const statsHtml = `
+    <div class="bento-stats-grid cols-4">
+      <button type="button" class="bento-stat-card${statusFilter === "" ? " active" : ""}" data-status="" aria-pressed="${statusFilter === "" ? "true" : "false"}">
+        <div class="bento-stat-top"><span>${escapeHtml(t("statTotalWorkOrders"))}</span>${icon("clipboard", 15)}</div>
+        <div class="bento-stat-val">${woSummary.total}</div>
+      </button>
+      <button type="button" class="bento-stat-card tone-info${statusFilter === "in_progress" ? " active" : ""}" data-status="in_progress" aria-pressed="${statusFilter === "in_progress" ? "true" : "false"}">
+        <div class="bento-stat-top"><span>${escapeHtml(t("status_in_progress"))}</span>${icon("activity", 15)}</div>
+        <div class="bento-stat-val">${woSummary.in_progress}</div>
+      </button>
+      <button type="button" class="bento-stat-card tone-emerald${statusFilter === "passed" ? " active" : ""}" data-status="passed" aria-pressed="${statusFilter === "passed" ? "true" : "false"}">
+        <div class="bento-stat-top"><span>${escapeHtml(t("status_passed"))}</span>${icon("checkCircle", 15)}</div>
+        <div class="bento-stat-val">${woSummary.passed}</div>
+      </button>
+      <button type="button" class="bento-stat-card tone-danger${statusFilter === "failed" ? " active" : ""}" data-status="failed" aria-pressed="${statusFilter === "failed" ? "true" : "false"}">
+        <div class="bento-stat-top"><span>${escapeHtml(t("status_failed"))}</span>${icon("alert", 15)}</div>
+        <div class="bento-stat-val">${woSummary.failed}</div>
+      </button>
+    </div>`;
+
   const listHtml = workOrders.length
     ? workOrders
         .map((wo) => {
           const title = pickLang(wo, "sop_title");
           const statusLabel = t(`status_${wo.status}`);
-          const stepsMeta = t("stepsCount", {
-            checked: wo.checked_steps ?? 0,
-            total: wo.total_steps ?? 0,
-          });
+          const checked = wo.checked_steps ?? 0;
+          const total = wo.total_steps ?? 0;
+          const woPct = total > 0 ? Math.round((checked / total) * 100) : 0;
+          const stepsMeta = t("stepsCount", { checked, total });
           const canContinue =
             wo.status === "in_progress" &&
             state.me &&
             (state.me.role === "admin" || state.me.id === wo.operator_id);
           return `
-            <div class="wo-card" data-wo-id="${wo.id}" role="button" tabindex="0">
+            <div class="wo-card wo-status-${escapeHtml(wo.status)}" data-wo-id="${wo.id}" role="button" tabindex="0">
               <div class="wo-card-main">
                 <div class="wo-card-top">
                   <span class="wo-id-tag">#${wo.id}</span>
-                  ${wo.unit_serial ? `<span class="wo-serial-tag">${escapeHtml(wo.unit_serial)}</span>` : ""}
+                  ${wo.unit_serial ? `<span class="model-chip">${escapeHtml(wo.unit_serial)}</span>` : ""}
                   <span class="wo-badge wo-badge-${escapeHtml(wo.status)}">${escapeHtml(statusLabel)}</span>
                 </div>
-                <div class="wo-card-title">${escapeHtml(title)} <span class="muted">v${wo.revision}</span></div>
-                <div class="wo-card-meta">
-                  ${escapeHtml(wo.operator_name || "")} ・ ${escapeHtml(stepsMeta)} ・ ${escapeHtml(fmtDt(wo.started_at))}
+                <div class="wo-card-title">${escapeHtml(title)} <span class="model-chip">v${wo.revision}</span></div>
+                <div class="wo-card-meta-bar">
+                  <span class="wo-card-meta">${escapeHtml(wo.operator_name || "")} · ${escapeHtml(stepsMeta)} · ${escapeHtml(fmtDt(wo.started_at))}</span>
+                  <div class="wo-mini-progress" aria-hidden="true"><div class="wo-mini-fill" style="width:${woPct}%"></div></div>
                 </div>
               </div>
               <div class="wo-card-actions">
-                ${canContinue ? `<button type="button" class="btn-primary wo-continue-btn" data-wo-id="${wo.id}">${escapeHtml(t("continueBtn"))}</button>` : ""}
+                ${canContinue ? `<button type="button" class="btn-primary wo-continue-btn" data-wo-id="${wo.id}">${escapeHtml(t("continueBtn"))}</button>` : `<span class="sop-card-arrow" aria-hidden="true">${icon("chevronRight", 18)}</span>`}
               </div>
             </div>`;
         })
         .join("")
-    : `<p class="empty-tip">${escapeHtml(t("emptyWorkOrders"))}</p>`;
+    : `
+      <div class="empty-state-card">
+        <span class="empty-state-icon">${icon("clipboard", 22)}</span>
+        <p class="empty-tip">${escapeHtml(t("emptyWorkOrders"))}</p>
+      </div>`;
 
   el.innerHTML = `
     <div class="wo-list-head">
       <h2>${escapeHtml(heading)}</h2>
-      <button type="button" id="new-wo-toggle-btn" class="btn-primary">${escapeHtml(t("newWorkOrder"))}</button>
+      <button type="button" id="new-wo-toggle-btn" class="btn-primary" aria-expanded="${showNewForm ? "true" : "false"}">${escapeHtml(t("newWorkOrder"))}</button>
     </div>
-    <div class="wo-filter-bar">${filterHtml}</div>
+    ${statsHtml}
+    <div class="wo-filter-bar" role="group" aria-label="${escapeHtml(heading)}">${filterHtml}</div>
     ${newFormHtml}
     <div class="wo-list">${listHtml}</div>
   `;
@@ -301,9 +340,10 @@ function renderListView() {
   el.querySelector("#new-wo-toggle-btn").addEventListener("click", () => {
     showNewForm = !showNewForm;
     renderListView();
+    if (showNewForm) el.querySelector("#new-wo-sop")?.focus();
   });
 
-  el.querySelectorAll(".wo-filter-btn").forEach((btn) =>
+  el.querySelectorAll(".wo-filter-btn, button.bento-stat-card").forEach((btn) =>
     btn.addEventListener("click", async () => {
       statusFilter = btn.dataset.status || "";
       try {
@@ -422,16 +462,19 @@ function renderExecView() {
   const pillsHtml = steps
     .map((s, idx) => {
       const unlocked = isStepUnlocked(steps, idx);
+      const isCurrent = idx === activeStepIdx;
       const cls = [
         "step-pill",
         s.status === "checked" ? "checked" : "",
-        idx === activeStepIdx ? "active" : "",
+        isCurrent ? "active" : "",
         !unlocked ? "locked" : "",
       ]
         .filter(Boolean)
         .join(" ");
       const pillIcon = s.status === "checked" ? icon("check", 12) : !unlocked ? icon("lock", 12) : "";
-      return `<button type="button" class="${cls}" data-idx="${idx}" ${unlocked ? "" : "disabled"}>${pillIcon}<span>${s.seq}</span></button>`;
+      const stateText = s.status === "checked" ? t("checkedStatus") : !unlocked ? t("stepLockedTip") : t("pendingStatus");
+      const pillLabel = `${t("stepProgress", { n: s.seq, total })} (${stateText})`;
+      return `<button type="button" class="${cls}" data-idx="${idx}" aria-label="${escapeHtml(pillLabel)}"${isCurrent ? ' aria-current="step"' : ""} ${unlocked ? "" : "disabled"}>${pillIcon}<span>${s.seq}</span></button>`;
     })
     .join("");
 
@@ -492,12 +535,13 @@ function renderExecView() {
                   <div class="num-input-row">
                     <input type="number" step="any" class="check-input ci-num-input${oor ? " out-of-range" : ""}"
                            data-ci-id="${ci.id}" value="${escapeHtml(curVal)}"
+                           aria-label="${escapeHtml(label)}"
                            aria-invalid="${oor ? "true" : "false"}"
                            aria-describedby="ng-warn-${ci.id}"
                            placeholder="${escapeHtml(t("numberPlaceholder"))}">
                     ${ci.unit ? `<span class="unit-tag">${escapeHtml(ci.unit)}</span>` : ""}
                   </div>
-                  <div id="ng-warn-${ci.id}" class="ng-inline-warn${oor ? "" : " hidden"}" data-ng-warn="${ci.id}" role="alert">${escapeHtml(t("outOfRangeWarn"))}</div>
+                  <div id="ng-warn-${ci.id}" class="ng-inline-warn${oor ? "" : " hidden"}" data-ng-warn="${ci.id}" role="alert">${icon("alert", 14)}<span>${escapeHtml(t("outOfRangeWarn"))}</span></div>
                 </div>`;
             }
 
@@ -508,9 +552,9 @@ function renderExecView() {
                     <span>${escapeHtml(label)}</span>
                     ${reqHtml}
                   </div>
-                  <div class="bool-btn-group">
-                    <button type="button" class="bool-btn ci-bool-btn${curVal === "1" ? " ok-active" : ""}" data-ci-id="${ci.id}" data-val="1">${escapeHtml(t("okBtn"))}</button>
-                    <button type="button" class="bool-btn ci-bool-btn${curVal === "0" ? " ng-active" : ""}" data-ci-id="${ci.id}" data-val="0">${escapeHtml(t("ngBtn"))}</button>
+                  <div class="bool-btn-group" role="group" aria-label="${escapeHtml(label)}">
+                    <button type="button" class="bool-btn ci-bool-btn${curVal === "1" ? " ok-active" : ""}" data-ci-id="${ci.id}" data-val="1" aria-pressed="${curVal === "1" ? "true" : "false"}">${escapeHtml(t("okBtn"))}</button>
+                    <button type="button" class="bool-btn ci-bool-btn${curVal === "0" ? " ng-active" : ""}" data-ci-id="${ci.id}" data-val="0" aria-pressed="${curVal === "0" ? "true" : "false"}">${escapeHtml(t("ngBtn"))}</button>
                   </div>
                 </div>`;
             }
@@ -533,7 +577,11 @@ function renderExecView() {
                   <div class="photo-capture-row">
                     <label class="btn-ghost">
                       ${icon("camera", 16)}<span>${escapeHtml(t("takePhotoBtn"))}</span>
-                      <input type="file" accept="image/*" capture="environment" class="ci-photo-input" data-ci-id="${ci.id}" hidden>
+                      <input type="file" accept="image/*" capture="environment" class="ci-photo-input sr-only" data-ci-id="${ci.id}" aria-label="${escapeHtml(label)} - ${escapeHtml(t("takePhotoBtn"))}">
+                    </label>
+                    <label class="btn-ghost">
+                      ${icon("image", 16)}<span>${escapeHtml(t("pickGalleryBtn"))}</span>
+                      <input type="file" accept="image/*" class="ci-photo-input sr-only" data-ci-id="${ci.id}" aria-label="${escapeHtml(label)} - ${escapeHtml(t("pickGalleryBtn"))}">
                     </label>
                     ${previewSrc ? `<img class="photo-preview-sm ci-photo-thumb" src="${previewSrc}" alt="">` : ""}
                     ${ph ? `<button type="button" class="btn-ghost ci-photo-remove" data-ci-id="${ci.id}">${escapeHtml(t("removePhoto"))}</button>` : ""}
@@ -549,6 +597,7 @@ function renderExecView() {
                   ${reqHtml}
                 </div>
                 <input type="text" class="check-input ci-text-input" data-ci-id="${ci.id}"
+                       aria-label="${escapeHtml(label)}"
                        value="${escapeHtml(curVal)}" placeholder="${escapeHtml(t("textPlaceholder"))}">
               </div>`;
           })
@@ -562,7 +611,11 @@ function renderExecView() {
           <div class="photo-capture-row">
             <label class="btn-ghost">
               ${icon("camera", 16)}<span>${escapeHtml(t("takePhotoBtn"))}</span>
-              <input type="file" accept="image/*" capture="environment" id="step-extra-photo-input" hidden>
+              <input type="file" accept="image/*" capture="environment" class="step-extra-photo-input sr-only" aria-label="${escapeHtml(t("extraPhotoLabel"))} - ${escapeHtml(t("takePhotoBtn"))}">
+            </label>
+            <label class="btn-ghost">
+              ${icon("image", 16)}<span>${escapeHtml(t("pickGalleryBtn"))}</span>
+              <input type="file" accept="image/*" class="step-extra-photo-input sr-only" aria-label="${escapeHtml(t("extraPhotoLabel"))} - ${escapeHtml(t("pickGalleryBtn"))}">
             </label>
             ${draft.extraPhoto ? `<img class="photo-preview-sm" src="data:image/jpeg;base64,${draft.extraPhoto.data_base64}" alt="">` : ""}
             ${draft.extraPhoto ? `<button type="button" class="btn-ghost" id="step-extra-photo-remove">${escapeHtml(t("removePhoto"))}</button>` : ""}
@@ -602,22 +655,22 @@ function renderExecView() {
     ? `
       <div class="complete-box" id="wo-complete-box">
         <h3>${escapeHtml(t("completeSectionTitle"))}</h3>
-        <p class="muted" style="font-size:13px">${escapeHtml(t("completeSectionHint"))}</p>
-        <label style="font-size:13px;font-weight:600">${escapeHtml(t("noteLabel"))}</label>
+        <p class="muted complete-hint">${escapeHtml(t("completeSectionHint"))}</p>
+        <label for="wo-complete-note" class="complete-note-label">${escapeHtml(t("noteLabel"))}</label>
         <textarea id="wo-complete-note" rows="3" placeholder="${escapeHtml(t("notePlaceholder"))}"></textarea>
         <div class="complete-btn-row">
-          <button type="button" id="wo-pass-btn" class="btn-pass-lg">${escapeHtml(t("passOrderBtn"))}</button>
-          <button type="button" id="wo-fail-btn" class="btn-fail-lg">${escapeHtml(t("failOrderBtn"))}</button>
+          <button type="button" id="wo-pass-btn" class="btn-pass-lg">${icon("check", 18)}<span>${escapeHtml(t("passOrderBtn"))}</span></button>
+          <button type="button" id="wo-fail-btn" class="btn-fail-lg">${icon("x", 18)}<span>${escapeHtml(t("failOrderBtn"))}</span></button>
         </div>
       </div>`
     : `
       <div class="early-fail-box">
-        <button type="button" id="early-fail-toggle" class="btn-ghost">${escapeHtml(t("earlyFailToggle"))}</button>
+        <button type="button" id="early-fail-toggle" class="btn-ghost" aria-expanded="${showEarlyFail ? "true" : "false"}">${escapeHtml(t("earlyFailToggle"))}</button>
         ${showEarlyFail ? `
-          <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
-            <p class="muted" style="font-size:12px">${escapeHtml(t("earlyFailHint"))}</p>
-            <textarea id="wo-early-fail-note" rows="2" placeholder="${escapeHtml(t("notePlaceholder"))}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-family:inherit"></textarea>
-            <button type="button" id="wo-early-fail-btn" class="btn-fail-lg">${escapeHtml(t("failOrderBtn"))}</button>
+          <div class="early-fail-body">
+            <p class="muted early-fail-hint">${escapeHtml(t("earlyFailHint"))}</p>
+            <textarea id="wo-early-fail-note" class="early-fail-textarea" rows="2" aria-label="${escapeHtml(t("noteLabel"))}" placeholder="${escapeHtml(t("notePlaceholder"))}"></textarea>
+            <button type="button" id="wo-early-fail-btn" class="btn-fail-lg">${icon("x", 18)}<span>${escapeHtml(t("failOrderBtn"))}</span></button>
           </div>` : ""}
       </div>`;
 
@@ -730,8 +783,11 @@ function renderExecView() {
       btn.addEventListener("click", () => {
         draft.values[cid] = val;
         el.querySelectorAll(`.ci-bool-btn[data-ci-id="${cid}"]`).forEach((b) => {
-          b.classList.toggle("ok-active", b.dataset.val === "1" && val === "1");
-          b.classList.toggle("ng-active", b.dataset.val === "0" && val === "0");
+          const isOk = b.dataset.val === "1" && val === "1";
+          const isNg = b.dataset.val === "0" && val === "0";
+          b.classList.toggle("ok-active", isOk);
+          b.classList.toggle("ng-active", isNg);
+          b.setAttribute("aria-pressed", isOk || isNg ? "true" : "false");
         });
         syncSubmitDisabled();
       });
@@ -762,9 +818,8 @@ function renderExecView() {
       });
     });
 
-    // extra step photo
-    const extraInput = el.querySelector("#step-extra-photo-input");
-    if (extraInput) {
+    // extra step photo (camera or gallery)
+    el.querySelectorAll(".step-extra-photo-input").forEach((extraInput) => {
       extraInput.addEventListener("change", async () => {
         const file = extraInput.files && extraInput.files[0];
         if (!file) return;
@@ -776,7 +831,7 @@ function renderExecView() {
           showToast(t("submitFailed", { msg: err.message }), true);
         }
       });
-    }
+    });
     const extraRemove = el.querySelector("#step-extra-photo-remove");
     if (extraRemove) {
       extraRemove.addEventListener("click", () => {

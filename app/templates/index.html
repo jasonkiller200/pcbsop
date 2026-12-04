@@ -3,12 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#0f172a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="PCB SOP">
   <title>PCB 鑽孔機裝配 SOP 系統</title>
+  <script>
+    (function () {
+      try {
+        var s = localStorage.getItem("pcbsop_theme");
+        var d = s === "dark" || (!s && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = d ? "dark" : "light";
+      } catch (e) {}
+    })();
+  </script>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -19,76 +28,102 @@
   <link rel="stylesheet" href="/static/css/ai-assistant.css">
 </head>
 <body>
+  <a href="#main-content" class="skip-link" data-i18n="skipToMain">跳至主要內容</a>
+
   <!-- 登入畫面 -->
   <div id="login-view" class="login-wrap hidden">
+    <div class="login-toolbar">
+      <button type="button" class="btn-ghost login-theme-btn js-theme-toggle" aria-pressed="false" aria-label="切換深色模式" title="切換深色模式"><span data-icon="moon" data-size="16"></span></button>
+    </div>
     <form id="login-form" class="login-card">
-      <h1 data-i18n="appTitle">PCB 鑽孔機裝配 SOP 系統</h1>
-      <p class="login-sub" data-i18n="appSubtitle">PCB Drill Assembly SOP System</p>
-      <label>
+      <div class="login-brand-head">
+        <span class="login-brand-icon"><span data-icon="cpu" data-size="22"></span></span>
+        <div class="login-brand-titles">
+          <span class="login-sys-tag">CNC · PCB DRILL SOP</span>
+          <h1 data-i18n="appTitle">PCB 鑽孔機裝配 SOP 系統</h1>
+          <p class="login-sub" data-i18n="appSubtitle">PCB Drill Assembly SOP System</p>
+        </div>
+      </div>
+      <label for="login-username">
         <span data-i18n="loginUsername">帳號</span>
         <input id="login-username" autocomplete="username" required>
       </label>
-      <label>
-        <span data-i18n="loginPassword">密碼</span>
-        <input id="login-password" type="password" autocomplete="current-password" required>
-      </label>
-      <button type="submit" data-i18n="loginBtn">登入</button>
-      <p id="login-error" class="login-error hidden"></p>
+      <div class="login-field">
+        <label for="login-password" data-i18n="loginPassword">密碼</label>
+        <div class="password-input-wrap">
+          <input id="login-password" type="password" autocomplete="current-password" required>
+          <button type="button" id="login-pw-toggle" class="pw-toggle-btn" aria-pressed="false" data-i18n-aria-label="showPassword" data-i18n-title="showPassword" aria-label="顯示密碼" title="顯示密碼"><span data-icon="eye" data-size="18"></span></button>
+        </div>
+      </div>
+      <button type="submit" id="login-submit-btn" class="login-submit-btn" data-i18n="loginBtn">登入</button>
+      <p id="login-error" class="login-error hidden" role="alert"></p>
     </form>
   </div>
 
   <!-- 主畫面（M1–M4 模式掛載處） -->
   <div id="app-view" class="hidden">
     <header class="topbar">
-      <div id="topbar-title" class="topbar-title">PCB 鑽孔機裝配 SOP 系統</div>
+      <div class="topbar-brand">
+        <span class="topbar-brand-mark" aria-hidden="true"><span data-icon="cpu" data-size="17"></span></span>
+        <div id="topbar-title" class="topbar-title">PCB 鑽孔機裝配 SOP 系統</div>
+      </div>
       <div class="topbar-right">
-        <span id="offline-badge" class="offline-badge hidden">離線</span>
+        <span id="offline-badge" class="offline-badge hidden" data-i18n="offlineBadge">離線</span>
         <button type="button" id="install-app-btn" class="nav-btn hidden"><span data-icon="download" data-size="15"></span><span data-i18n="installAppBtn">安裝 App</span></button>
         <div id="backup-wrap" class="backup-wrap hidden">
           <button type="button" id="backup-btn"><span data-icon="save" data-size="15"></span><span id="backup-btn-label" data-i18n="backupBtn">備份</span></button>
           <span id="backup-last-time" class="backup-time"></span>
         </div>
-        <div class="topbar-mode-nav">
+        <div class="topbar-mode-nav" role="navigation">
           <button type="button" id="nav-sop-btn" class="nav-btn hidden" data-i18n="navSop">SOP 管理</button>
           <button type="button" id="nav-checklist-btn" class="nav-btn hidden" data-i18n="navChecklist">裝配執行</button>
         </div>
-        <div id="lang-switcher" class="lang-switcher">
-          <button type="button" class="lang-btn" data-lang="zh">中</button>
-          <button type="button" class="lang-btn" data-lang="en">EN</button>
+        <button type="button" id="theme-toggle-btn" class="icon-console-btn js-theme-toggle" aria-pressed="false" aria-label="切換深色模式" title="切換深色模式"><span data-icon="moon" data-size="16"></span></button>
+        <div id="lang-switcher" class="lang-switcher" role="group" data-i18n-aria-label="langSwitcherLabel" aria-label="介面語言切換">
+          <button type="button" class="lang-btn" data-lang="zh" aria-pressed="true">中</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
         </div>
         <span id="me-display"></span>
-        <button id="logout-btn" data-i18n="logout">登出</button>
+        <button type="button" id="logout-btn" data-i18n="logout">登出</button>
       </div>
     </header>
     <!-- 離線待上傳列 -->
-    <div id="outbox-bar" class="outbox-bar hidden">
+    <div id="outbox-bar" class="outbox-bar hidden" role="status" aria-live="polite">
       <span id="outbox-count"></span>
-      <button id="outbox-sync-btn" data-i18n="outboxSyncNow">立即同步</button>
+      <button type="button" id="outbox-sync-btn" data-i18n="outboxSyncNow">立即同步</button>
     </div>
 
-    <div id="role-gate" class="view hidden">
-      <p class="empty-tip" data-i18n="roleGateTip">目前版本只開放管理員使用。</p>
-    </div>
-
-    <!-- 模式 C：裝配執行（M3） -->
-    <section id="checklist-view" class="view checklist-view hidden"></section>
-
-    <!-- SOP 清單 -->
-    <section id="sop-list-view" class="view hidden">
-      <div class="view-head">
-        <h2 data-i18n="sopListTitle">SOP 清單</h2>
-        <button id="new-sop-btn" class="btn-primary" data-i18n="newSopBtn">＋ 新建 SOP</button>
+    <main id="main-content" tabindex="-1">
+      <div id="role-gate" class="view hidden">
+        <p class="empty-tip" data-i18n="roleGateTip">目前版本只開放管理員使用。</p>
       </div>
-      <form id="new-sop-form" class="new-sop-form hidden">
-        <input id="new-sop-title" data-i18n-placeholder="newSopTitlePlaceholder" placeholder="SOP 標題（例：鑽孔機主軸裝配）" required>
-        <input id="new-sop-model" data-i18n-placeholder="newSopModelPlaceholder" placeholder="機型（選填，例：PD-200）">
-        <div class="form-actions">
-          <button type="submit" class="btn-primary" data-i18n="createBtn">建立</button>
-          <button type="button" id="new-sop-cancel" class="btn-ghost" data-i18n="cancel">取消</button>
+
+      <!-- 模式 C：裝配執行（M3） -->
+      <section id="checklist-view" class="view checklist-view hidden"></section>
+
+      <!-- SOP 清單 -->
+      <section id="sop-list-view" class="view hidden">
+        <div class="view-head">
+          <h2 data-i18n="sopListTitle">SOP 清單</h2>
+          <button type="button" id="new-sop-btn" class="btn-primary" aria-expanded="false" aria-controls="new-sop-form" data-i18n="newSopBtn">＋ 新建 SOP</button>
         </div>
-      </form>
-      <div id="sop-list" class="sop-list"></div>
-    </section>
+        <form id="new-sop-form" class="new-sop-form hidden">
+          <label for="new-sop-title">
+            <span data-i18n="newSopTitleLabel">SOP 標題</span>
+            <input id="new-sop-title" data-i18n-placeholder="newSopTitlePlaceholder" placeholder="SOP 標題（例：鑽孔機主軸裝配）" required>
+          </label>
+          <label for="new-sop-model">
+            <span data-i18n="newSopModelLabel">機型（選填）</span>
+            <input id="new-sop-model" data-i18n-placeholder="newSopModelPlaceholder" placeholder="機型（選填，例：PD-200）">
+          </label>
+          <div class="form-actions">
+            <button type="submit" id="new-sop-submit" class="btn-primary" data-i18n="createBtn">建立</button>
+            <button type="button" id="new-sop-cancel" class="btn-ghost" data-i18n="cancel">取消</button>
+          </div>
+        </form>
+        <div id="sop-stats-strip" class="bento-stats-grid hidden"></div>
+        <div id="sop-list" class="sop-list"></div>
+      </section>
 
     <!-- SOP 詳情（M1 現場捕捉 + M2 PC 編輯器） -->
     <section id="sop-detail-view" class="view hidden">
@@ -106,10 +141,10 @@
             <span id="engine-status-badge" class="engine-badge"><span class="status-dot" aria-hidden="true"></span><span id="engine-status-text" data-i18n="engineChecking">檢測翻譯引擎…</span></span>
             <button type="button" id="sop-ai-btn" class="btn-ai"><span data-icon="bot" data-size="16"></span><span data-i18n="aiAssistant">AI 助手</span></button>
             <button type="button" id="print-sop-btn" class="btn-ghost"><span data-icon="printer" data-size="16"></span><span data-i18n="printSop">列印工作指示單</span></button>
-            <button type="button" id="edit-sop-btn" class="btn-ghost" data-i18n="editSopMetaBtn">編輯標題/機型</button>
-            <button type="button" id="translate-all-btn" class="btn-ghost" data-i18n="translateAllBtn">全部翻譯</button>
-            <button type="button" id="revisions-btn" class="btn-ghost" data-i18n="revisionsBtn">修訂歷史</button>
-            <button type="button" id="publish-btn" class="btn-cta" data-i18n="publishBtn">發佈</button>
+            <button type="button" id="edit-sop-btn" class="btn-ghost" aria-expanded="false" aria-controls="sop-meta-form"><span data-icon="edit" data-size="15"></span><span data-i18n="editSopMetaBtn">編輯標題/機型</span></button>
+            <button type="button" id="translate-all-btn" class="btn-ghost"><span data-icon="languages" data-size="15"></span><span id="translate-all-btn-label" data-i18n="translateAllBtn">全部翻譯</span></button>
+            <button type="button" id="revisions-btn" class="btn-ghost" aria-expanded="false" aria-controls="revision-panel"><span data-icon="history" data-size="15"></span><span data-i18n="revisionsBtn">修訂歷史</span></button>
+            <button type="button" id="publish-btn" class="btn-cta"><span data-icon="upload" data-size="15"></span><span data-i18n="publishBtn">發佈</span></button>
           </div>
         </div>
 
@@ -157,19 +192,23 @@
             <div class="capture-photo">
               <label class="btn-ghost cam-btn">
                 <span data-icon="camera" data-size="16"></span><span data-i18n="capturePhotoBtn">拍照</span>
-                <input id="capture-photo-input" type="file" accept="image/*" capture="environment" hidden>
+                <input id="capture-photo-input" class="sr-only" type="file" accept="image/*" capture="environment">
               </label>
-              <img id="capture-photo-preview" class="photo-preview hidden" data-i18n-alt="capturePhotoAlt" alt="預覽">
-              <button type="button" id="capture-photo-remove" class="btn-ghost hidden" data-i18n="capturePhotoRemove">移除照片</button>
+              <label class="btn-ghost cam-btn">
+                <span data-icon="image" data-size="16"></span><span data-i18n="captureGalleryBtn">從相簿選擇</span>
+                <input id="capture-gallery-input" class="sr-only" type="file" accept="image/*" multiple>
+              </label>
+              <button type="button" id="capture-photo-remove" class="btn-ghost hidden" data-i18n="capturePhotoRemove">清除照片</button>
             </div>
+            <div id="capture-photo-list" class="capture-preview-list hidden"></div>
             <div class="capture-input-row">
               <button type="button" id="voice-title-btn" class="voice-icon-btn" title="語音輸入步驟標題" aria-label="語音輸入步驟標題"><span data-icon="mic" data-size="18"></span></button>
-              <input id="capture-title" class="capture-title" data-i18n-placeholder="captureTitlePlaceholder" placeholder="步驟標題（例：安裝主軸軸承）" required>
+              <input id="capture-title" class="capture-title" data-i18n-aria-label="captureTitleLabel" aria-label="步驟標題" data-i18n-placeholder="captureTitlePlaceholder" placeholder="步驟標題（例：安裝主軸軸承）" required>
             </div>
             <div id="voice-title-interim" class="voice-interim hidden"></div>
             <div class="capture-input-row">
               <button type="button" id="voice-btn" class="voice-icon-btn" title="開始語音輸入" aria-label="開始語音輸入"><span data-icon="mic" data-size="18"></span></button>
-              <textarea id="capture-content" rows="4" data-i18n-placeholder="captureContentPlaceholder" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
+              <textarea id="capture-content" rows="4" data-i18n-aria-label="captureContentLabel" aria-label="步驟說明" data-i18n-placeholder="captureContentPlaceholder" placeholder="步驟說明（語音輸入或手動輸入）"></textarea>
             </div>
             <div id="voice-interim" class="voice-interim hidden"></div>
             <span id="voice-status" class="voice-status muted hidden"></span>
@@ -183,12 +222,13 @@
         <div id="step-editor-pane" class="editor-main"></div>
       </div>
     </section>
+    </main>
   </div>
 
   <!-- 圖片燈箱 -->
-  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="圖片檢視">
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" data-i18n-aria-label="lightboxDialogLabel" aria-label="圖片檢視">
     <img id="lightbox-img" alt="">
-    <button type="button" id="lightbox-close" aria-label="關閉"><span data-icon="x" data-size="22"></span></button>
+    <button type="button" id="lightbox-close" data-i18n-aria-label="closeBtnLabel" data-i18n-title="closeBtnLabel" aria-label="關閉" title="關閉"><span data-icon="x" data-size="22"></span></button>
   </div>
 
   <!-- 輕量提示列 -->

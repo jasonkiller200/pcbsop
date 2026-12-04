@@ -127,19 +127,20 @@ def add_step(sop_id):
     client_uuid = str(request.form.get("client_uuid", "")).strip() or None
     if not title:
         return jsonify(error="請輸入步驟標題"), 400
-    photo_name = None
-    f = request.files.get("photo")
-    if f is not None and f.filename:
-        photo_name = save_upload(f)
+    photo_names = []
+    for f in request.files.getlist("photo"):
+        if f is not None and f.filename:
+            photo_names.append(save_upload(f))
     try:
         step_id, existed = sop_model.add_step_to_draft(
             _db(), sop_id, title, content,
-            [photo_name] if photo_name else [], client_uuid,
+            photo_names, client_uuid,
         )
     except ValueError as e:
+        delete_media(photo_names)
         return jsonify(error=str(e)), 404
-    if existed and photo_name:
-        delete_media([photo_name])  # 重傳多存的照片不保留
+    if existed and photo_names:
+        delete_media(photo_names)  # 重傳多存的照片不保留
     return jsonify(sop_model.get_step(_db(), step_id)), (200 if existed else 201)
 
 
@@ -195,6 +196,87 @@ def delete_step(step_id):
         return jsonify(error="步驟不存在"), 404
     delete_media(names)
     return jsonify(ok=True)
+
+
+@bp.post("/api/steps/<int:step_id>/photos")
+@admin_required
+def add_step_photos(step_id):
+    """補傳一張或多張照片至草稿步驟（multipart: photo）。"""
+    files = [f for f in request.files.getlist("photo") if f is not None and f.filename]
+    if not files:
+        return jsonify(error="請選擇要上傳的照片"), 400
+    saved_names = [save_upload(f) for f in files]
+    try:
+        updated = sop_model.append_step_photos(_db(), step_id, saved_names)
+    except LookupError as e:
+        delete_media(saved_names)
+        return jsonify(error=str(e)), 404
+    except ValueError as e:
+        delete_media(saved_names)
+        return jsonify(error=str(e)), 400
+    return jsonify(updated), 201
+
+
+@bp.put("/api/steps/<int:step_id>/photos/order")
+@admin_required
+def reorder_step_photos(step_id):
+    """重排步驟照片順序（例如將指定照片移至第一張主圖）。"""
+    data = request.get_json(silent=True) or {}
+    names = data.get("photo_names")
+    if not isinstance(names, list) or any(not isinstance(x, str) or not x.strip() for x in names):
+        return jsonify(error="photo_names 須為字串陣列"), 400
+    clean = [os.path.basename(x.strip()) for x in names]
+    try:
+        updated = sop_model.reorder_step_photos(_db(), step_id, clean)
+    except LookupError as e:
+        return jsonify(error=str(e)), 404
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(updated)
+
+
+@bp.put("/api/steps/<int:step_id>/photos/<string:photo_name>")
+@admin_required
+def replace_step_photo(step_id, photo_name):
+    """以標註後的新圖片替換或另存步驟照片（Copy-on-Write，保護歷史修訂原圖）。"""
+    safe_target = os.path.basename(photo_name)
+    f = request.files.get("photo")
+    if f is None or not f.filename:
+        return jsonify(error="請提供標註後的圖片檔"), 400
+    copy_mode = str(request.form.get("mode", "replace")).strip().lower() == "copy"
+    new_name = save_upload(f)
+    try:
+        updated, removable = sop_model.replace_or_copy_step_photo(
+            _db(), step_id, safe_target, new_name, copy_mode=copy_mode
+        )
+    except LookupError as e:
+        delete_media([new_name])
+        return jsonify(error=str(e)), 404
+    except KeyError as e:
+        delete_media([new_name])
+        return jsonify(error=str(e.args[0])), 404
+    except ValueError as e:
+        delete_media([new_name])
+        return jsonify(error=str(e)), 400
+    delete_media(removable)
+    return jsonify(updated)
+
+
+@bp.delete("/api/steps/<int:step_id>/photos/<string:photo_name>")
+@admin_required
+def delete_step_photo(step_id, photo_name):
+    """從草稿步驟刪除指定照片（若無其他修訂引用才刪除磁碟檔）。"""
+    safe_target = os.path.basename(photo_name)
+    try:
+        updated, removable = sop_model.remove_step_photo(_db(), step_id, safe_target)
+    except LookupError as e:
+        return jsonify(error=str(e)), 404
+    except KeyError as e:
+        return jsonify(error=str(e.args[0])), 404
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    delete_media(removable)
+    return jsonify(updated)
 
 
 @bp.put("/api/sops/<int:sop_id>/steps/order")
