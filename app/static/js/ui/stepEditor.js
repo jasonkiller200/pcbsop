@@ -160,17 +160,32 @@ function renderPhotosSection(pane, step, { onStepUpdated, onOpenLightbox, showTo
     });
   });
 
-  // 標註編輯
+  // 標註編輯（載入既有標註圖層，可再次單獨選取／移動／刪除）
   container.querySelectorAll(".ed-photo-ann").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const targetName = btn.dataset.name;
+      let initialAnnotation = null;
+      btn.disabled = true;
+      try {
+        const ann = await api(
+          `/api/steps/${step.id}/photos/${encodeURIComponent(targetName)}/annotation`
+        );
+        if (ann && ann.has_layers) initialAnnotation = ann;
+      } catch {
+        // 讀不到圖層時直接以目前圖片開啟（相容舊照片）
+      } finally {
+        btn.disabled = false;
+      }
       openPhotoAnnotator({
         src: `/media/${encodeURIComponent(targetName)}`,
+        initialAnnotation,
         showToast,
-        onSave: async (blob, mode) => {
+        onSave: async ({ compositeBlob, baseBlob, annotation, mode }) => {
           const fd = new FormData();
-          fd.append("photo", blob, "annotated.jpg");
+          fd.append("photo", compositeBlob, "annotated.jpg");
           fd.append("mode", mode);
+          fd.append("annotation", JSON.stringify(annotation));
+          if (baseBlob) fd.append("base_photo", baseBlob, "base.jpg");
           const updated = await uploadMultipartPhoto(
             `/api/steps/${step.id}/photos/${encodeURIComponent(targetName)}`,
             "PUT",

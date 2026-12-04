@@ -541,3 +541,93 @@ def test_step_photos_manage_annotate_and_revision_safety(client, tmp_path):
     assert r_del_copy.status_code == 200
     assert not os.path.isfile(media_dir / p_c_copy)
 
+
+def test_persistent_annotation_layers_reopen_and_gc(client, tmp_path):
+    import os
+
+    _login(client)
+    sop = client.post("/api/sops", json={"title_zh": "跨次圖層記憶測試"}).get_json()
+    st = client.post(
+        f"/api/sops/{sop['id']}/steps",
+        data={"title": "定位鎖固", "photo": (io.BytesIO(b"clean-orig"), "orig.jpg")},
+        content_type="multipart/form-data",
+    ).get_json()
+    sid = st["id"]
+    orig_name = st["photo_names"][0]
+    media_dir = tmp_path / "media"
+
+    # 1. 初次讀取標註圖層 → has_layers=False，底圖指向 orig_name
+    r0 = client.get(f"/api/steps/{sid}/photos/{orig_name}/annotation")
+    assert r0.status_code == 200
+    assert r0.get_json()["has_layers"] is False
+
+    # 2. 第一次存檔標註（2 個物件：箭頭 + 文字）
+    ann1 = {
+        "shapes": [
+            {"type": "arrow", "x1": 10, "y1": 20, "x2": 100, "y2": 120, "color": "#ef4444", "size": "md"},
+            {"type": "text", "x": 50, "y": 60, "text": "M4 螺絲", "color": "#facc15", "size": "lg"},
+        ],
+        "next_callout": 3,
+        "canvas_w": 800,
+        "canvas_h": 600,
+    }
+    r1 = client.put(
+        f"/api/steps/{sid}/photos/{orig_name}",
+        data={
+            "mode": "replace",
+            "annotation": json.dumps(ann1, ensure_ascii=False),
+            "photo": (io.BytesIO(b"baked-v1"), "annotated.jpg"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert r1.status_code == 200
+    baked1 = r1.get_json()["photo_names"][0]
+    assert baked1 != orig_name
+    # 乾淨底圖 orig_name 必須被保留供日後重開編輯！
+    assert os.path.isfile(media_dir / orig_name)
+    assert os.path.isfile(media_dir / f"{baked1}.ann.json")
+    # 禁止由公開 /media/ 直接下載 .ann.json 側車檔
+    assert client.get(f"/media/{baked1}.ann.json").status_code == 404
+
+    # 3. 模擬日後重開：讀取圖層應還原 orig_name 底圖與 2 個物件
+    r_reopen = client.get(f"/api/steps/{sid}/photos/{baked1}/annotation")
+    assert r_reopen.status_code == 200
+    loaded = r_reopen.get_json()
+    assert loaded["has_layers"] is True
+    assert loaded["base_photo"] == orig_name
+    assert loaded["base_url"] == f"/media/{orig_name}"
+    assert len(loaded["shapes"]) == 2
+    assert loaded["shapes"][1]["text"] == "M4 螺絲"
+    assert loaded["next_callout"] == 3
+
+    # 4. 單獨刪掉箭頭（只剩 1 個文字物件）後再次儲存覆蓋
+    ann2 = {
+        "shapes": [loaded["shapes"][1]],
+        "next_callout": 3,
+        "canvas_w": 800,
+        "canvas_h": 600,
+    }
+    r2 = client.put(
+        f"/api/steps/{sid}/photos/{baked1}",
+        data={
+            "mode": "replace",
+            "annotation": json.dumps(ann2, ensure_ascii=False),
+            "photo": (io.BytesIO(b"baked-v2"), "annotated.jpg"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert r2.status_code == 200
+    baked2 = r2.get_json()["photo_names"][0]
+    # 舊合成圖 baked1 與其側車檔應已回收，但底圖 orig_name 仍保留
+    assert not os.path.isfile(media_dir / baked1)
+    assert not os.path.isfile(media_dir / f"{baked1}.ann.json")
+    assert os.path.isfile(media_dir / orig_name)
+
+    # 5. 刪除步驟照片 baked2 → 連同側車檔與不再被引用的底圖 orig_name 一併清除，零孤兒檔
+    r_del = client.delete(f"/api/steps/{sid}/photos/{baked2}")
+    assert r_del.status_code == 200
+    assert not os.path.isfile(media_dir / baked2)
+    assert not os.path.isfile(media_dir / f"{baked2}.ann.json")
+    assert not os.path.isfile(media_dir / orig_name)
+
+

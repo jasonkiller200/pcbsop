@@ -1,4 +1,5 @@
 """SOP 與步驟（M1 現場捕捉 + M2 編輯、排序、自檢項目與修訂發佈）。"""
+import json
 import os
 import re
 import uuid
@@ -39,12 +40,62 @@ def save_upload(file_storage) -> str:
     return name
 
 
+def _ann_sidecar_path(photo_name: str) -> str:
+    safe = os.path.basename(str(photo_name or ""))
+    return os.path.join(config.MEDIA_DIR, f"{safe}.ann.json")
+
+
+def read_annotation_sidecar(photo_name: str):
+    path = _ann_sidecar_path(photo_name)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def write_annotation_sidecar(photo_name: str, payload: dict) -> None:
+    os.makedirs(config.MEDIA_DIR, exist_ok=True)
+    path = _ann_sidecar_path(photo_name)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False)
+
+
 def delete_media(names) -> None:
     for n in names or []:
-        try:
-            os.remove(os.path.join(config.MEDIA_DIR, os.path.basename(str(n))))
-        except OSError:
-            pass
+        safe = os.path.basename(str(n))
+        for p in (os.path.join(config.MEDIA_DIR, safe), _ann_sidecar_path(safe)):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def cleanup_step_photo_files(candidates) -> None:
+    """清理不再被任何步驟或活躍標註側車檔（base_photo）引用的媒體檔與 .ann.json。"""
+    cand_set = {os.path.basename(str(n)) for n in (candidates or []) if n}
+    if not cand_set:
+        return
+    # 若候選照片本身帶有側車檔，將其 base_photo 一併納入候選檢查，避免孤兒底圖殘留
+    extra_bases = set()
+    for c in list(cand_set):
+        meta = read_annotation_sidecar(c)
+        if meta and isinstance(meta.get("base_photo"), str) and meta["base_photo"]:
+            extra_bases.add(os.path.basename(meta["base_photo"]))
+    cand_set |= extra_bases
+
+    active_photos = sop_model.get_all_referenced_step_photos(_db())
+    protected = set(active_photos)
+    for ap in active_photos:
+        meta = read_annotation_sidecar(ap)
+        if meta and isinstance(meta.get("base_photo"), str) and meta["base_photo"]:
+            protected.add(os.path.basename(meta["base_photo"]))
+
+    removable = [c for c in cand_set if c not in protected]
+    delete_media(removable)
 
 
 def _parse_optional_float(value, field_name: str):
@@ -194,7 +245,7 @@ def delete_step(step_id):
     deleted, names = sop_model.delete_step(_db(), step_id)
     if not deleted:
         return jsonify(error="步驟不存在"), 404
-    delete_media(names)
+    cleanup_step_photo_files(names)
     return jsonify(ok=True)
 
 
@@ -235,37 +286,123 @@ def reorder_step_photos(step_id):
     return jsonify(updated)
 
 
+@bp.get("/api/steps/<int:step_id>/photos/<string:photo_name>/annotation")
+@admin_required
+def get_step_photo_annotation(step_id, photo_name):
+    """讀取指定步驟照片的非破壞性標註圖層與乾淨底圖路徑。"""
+    step = sop_model.get_step(_db(), step_id)
+    if not step:
+        return jsonify(error="步驟不存在"), 404
+    safe_target = os.path.basename(photo_name)
+    if safe_target not in (step.get("photo_names") or []):
+        return jsonify(error="找不到指定的步驟照片"), 404
+
+    meta = read_annotation_sidecar(safe_target)
+    if meta and isinstance(meta.get("base_photo"), str):
+        base_name = os.path.basename(meta["base_photo"])
+        if os.path.isfile(os.path.join(config.MEDIA_DIR, base_name)):
+            return jsonify(
+                has_layers=True,
+                base_photo=base_name,
+                base_url=f"/media/{base_name}",
+                shapes=meta.get("shapes") if isinstance(meta.get("shapes"), list) else [],
+                next_callout=int(meta.get("next_callout") or 1),
+                canvas_w=meta.get("canvas_w"),
+                canvas_h=meta.get("canvas_h"),
+            )
+
+    return jsonify(
+        has_layers=False,
+        base_photo=safe_target,
+        base_url=f"/media/{safe_target}",
+        shapes=[],
+        next_callout=1,
+        canvas_w=None,
+        canvas_h=None,
+    )
+
+
 @bp.put("/api/steps/<int:step_id>/photos/<string:photo_name>")
 @admin_required
 def replace_step_photo(step_id, photo_name):
-    """以標註後的新圖片替換或另存步驟照片（Copy-on-Write，保護歷史修訂原圖）。"""
+    """以標註後的新圖片替換或另存步驟照片（Copy-on-Write + 保存可重編 .ann.json 圖層）。"""
     safe_target = os.path.basename(photo_name)
     f = request.files.get("photo")
     if f is None or not f.filename:
         return jsonify(error="請提供標註後的圖片檔"), 400
     copy_mode = str(request.form.get("mode", "replace")).strip().lower() == "copy"
+
+    # 解析前端傳來的圖層 JSON（若有）
+    ann_raw = request.form.get("annotation")
+    ann_data = None
+    if ann_raw:
+        try:
+            parsed = json.loads(ann_raw)
+            if isinstance(parsed, dict):
+                ann_data = parsed
+        except ValueError:
+            return jsonify(error="annotation 圖層格式錯誤"), 400
+
+    old_meta = read_annotation_sidecar(safe_target)
+    uploaded_base_name = None
+    base_f = request.files.get("base_photo")
+    if base_f is not None and base_f.filename:
+        uploaded_base_name = save_upload(base_f)
+
     new_name = save_upload(f)
     try:
         updated, removable = sop_model.replace_or_copy_step_photo(
             _db(), step_id, safe_target, new_name, copy_mode=copy_mode
         )
     except LookupError as e:
-        delete_media([new_name])
+        delete_media([new_name] + ([uploaded_base_name] if uploaded_base_name else []))
         return jsonify(error=str(e)), 404
     except KeyError as e:
-        delete_media([new_name])
+        delete_media([new_name] + ([uploaded_base_name] if uploaded_base_name else []))
         return jsonify(error=str(e.args[0])), 404
     except ValueError as e:
-        delete_media([new_name])
+        delete_media([new_name] + ([uploaded_base_name] if uploaded_base_name else []))
         return jsonify(error=str(e)), 400
-    delete_media(removable)
+
+    # 寫入新圖的標註圖層側車檔（必先於 cleanup_step_photo_files 以保護引用的 base_photo）
+    if ann_data is not None:
+        shapes = ann_data.get("shapes") if isinstance(ann_data.get("shapes"), list) else []
+        if shapes:
+            if uploaded_base_name:
+                resolved_base = uploaded_base_name
+            elif (
+                old_meta
+                and isinstance(old_meta.get("base_photo"), str)
+                and os.path.isfile(os.path.join(config.MEDIA_DIR, os.path.basename(old_meta["base_photo"])))
+            ):
+                resolved_base = os.path.basename(old_meta["base_photo"])
+            else:
+                resolved_base = safe_target
+            write_annotation_sidecar(
+                new_name,
+                {
+                    "version": 1,
+                    "base_photo": resolved_base,
+                    "shapes": shapes,
+                    "next_callout": int(ann_data.get("next_callout") or 1),
+                    "canvas_w": ann_data.get("canvas_w"),
+                    "canvas_h": ann_data.get("canvas_h"),
+                },
+            )
+        elif uploaded_base_name:
+            # 無標註物件時 new_name 本身即為乾淨新圖，多傳的 base_photo 不需留存
+            delete_media([uploaded_base_name])
+    elif uploaded_base_name:
+        delete_media([uploaded_base_name])
+
+    cleanup_step_photo_files(removable + [safe_target])
     return jsonify(updated)
 
 
 @bp.delete("/api/steps/<int:step_id>/photos/<string:photo_name>")
 @admin_required
 def delete_step_photo(step_id, photo_name):
-    """從草稿步驟刪除指定照片（若無其他修訂引用才刪除磁碟檔）。"""
+    """從草稿步驟刪除指定照片（若無其他修訂與側車檔引用才刪除磁碟檔）。"""
     safe_target = os.path.basename(photo_name)
     try:
         updated, removable = sop_model.remove_step_photo(_db(), step_id, safe_target)
@@ -275,7 +412,7 @@ def delete_step_photo(step_id, photo_name):
         return jsonify(error=str(e.args[0])), 404
     except ValueError as e:
         return jsonify(error=str(e)), 400
-    delete_media(removable)
+    cleanup_step_photo_files(removable)
     return jsonify(updated)
 
 

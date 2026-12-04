@@ -202,6 +202,23 @@ def update_step(db_path: str, step_id: int, title_zh=None, content_zh=None,
         return cur.rowcount > 0
 
 
+def get_all_referenced_step_photos(db_path: str) -> set:
+    """回傳目前資料庫所有 sop_steps（含草稿與歷史修訂）引用的照片檔名集合。"""
+    with get_db(db_path) as conn:
+        rows = conn.execute(
+            "SELECT photo_names FROM sop_steps WHERE photo_names IS NOT NULL"
+        ).fetchall()
+        referenced = set()
+        for r in rows:
+            try:
+                for p in json.loads(r["photo_names"] or "[]"):
+                    if p:
+                        referenced.add(p)
+            except (TypeError, ValueError):
+                pass
+        return referenced
+
+
 def _collect_unreferenced_photos(conn, candidates: list) -> list:
     """回傳 candidates 中已不再被任何 sop_steps 列引用的照片檔名。"""
     if not candidates:

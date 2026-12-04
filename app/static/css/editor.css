@@ -856,6 +856,14 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+.ann-del-sel-btn:not(:disabled) {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+.ann-del-sel-btn:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.45);
+}
 .ann-close-btn {
   min-width: 36px;
   padding: 5px;

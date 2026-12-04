@@ -67,9 +67,9 @@ def login_page():
 
 @bp.get("/media/<path:filename>")
 def media(filename):
-    """本機照片（sop_media/）；basename 防路徑穿越。"""
+    """本機照片（sop_media/）；basename 防路徑穿越，且不直接公開 .ann.json 側車檔。"""
     safe = os.path.basename(filename)
-    if not safe or safe.startswith("."):
+    if not safe or safe.startswith(".") or safe.endswith(".json"):
         abort(404)
     return send_from_directory(config.MEDIA_DIR, safe)
 
