@@ -1,10 +1,11 @@
-"""使用者與付費授權管理控制器（admin 專用：清單、審核開通、新增、授權配額與效期修改、刪除）。"""
+"""使用者、付費授權與系統郵件通知管理控制器（admin 專用）。"""
 from flask import Blueprint, g, jsonify, request
 
 import config
 from app.decorators import admin_required
 from app.models import sop as sop_model
 from app.models import user as user_model
+from app.services import mailer
 
 bp = Blueprint("users", __name__)
 
@@ -47,7 +48,7 @@ def list_users():
 @bp.post("/api/users")
 @admin_required
 def create_user():
-    """建立使用者（admin 專用；支援 admin / author / operator 與付費授權欄位）。"""
+    """建立使用者（admin 專用；支援 admin / author / operator、Email 與付費授權欄位）。"""
     data = request.get_json(silent=True) or {}
     username = str(data.get("username", "")).strip()
     password = str(data.get("password", ""))
@@ -55,6 +56,7 @@ def create_user():
     display_name = str(display_name_raw).strip() if display_name_raw is not None else None
     if display_name == "":
         display_name = None
+    email = str(data.get("email") or "").strip() or None
     role = str(data.get("role", "operator") or "operator").strip()
     preferred_lang = str(data.get("preferred_lang", "zh") or "zh").strip()
     status = str(data.get("status", "active") or "active").strip()
@@ -89,6 +91,7 @@ def create_user():
             username=username,
             password=password,
             display_name=display_name,
+            email=email,
             role=role,
             preferred_lang=preferred_lang,
             status=status,
@@ -101,7 +104,7 @@ def create_user():
         )
     except ValueError as e:
         msg = str(e)
-        code = 409 if "已存在" in msg else 400
+        code = 409 if ("已存在" in msg or "已被其他帳號使用" in msg) else 400
         return jsonify(error=msg), code
 
     row = user_model.get_user_by_id(_db(), uid)
@@ -111,10 +114,12 @@ def create_user():
 @bp.put("/api/users/<int:user_id>")
 @admin_required
 def update_user(user_id):
-    """更新使用者基本資料、審核狀態、角色、密碼或付費授權配額。"""
+    """更新使用者資料、審核狀態（由 pending 轉 active 時自動寄發開通通知信）、密碼或授權配額。"""
     existing = user_model.get_user_by_id(_db(), user_id)
     if not existing:
         return jsonify(error="使用者不存在"), 404
+
+    prev_status = existing["status"] if "status" in existing.keys() and existing["status"] else "active"
 
     data = request.get_json(silent=True) or {}
     has_any = False
@@ -146,6 +151,11 @@ def update_user(user_id):
         has_any = True
 
     unset = user_model._UNSET
+    email = unset
+    if "email" in data:
+        email = data["email"]
+        has_any = True
+
     org_name = unset
     if "org_name" in data:
         org_name = data["org_name"]
@@ -193,6 +203,7 @@ def update_user(user_id):
             _db(),
             user_id,
             display_name=display_name,
+            email=email,
             preferred_lang=preferred_lang,
             role=role,
             password=password,
@@ -205,10 +216,18 @@ def update_user(user_id):
             billing_note=billing_note,
         )
     except ValueError as e:
-        return jsonify(error=str(e)), 400
+        msg = str(e)
+        code = 409 if "已被其他帳號使用" in msg else 400
+        return jsonify(error=msg), code
 
     updated = user_model.get_user_by_id(_db(), user_id)
-    return jsonify(_public_admin(updated))
+    pub = _public_admin(updated)
+
+    # 若管理員剛將申請人由 pending 核准為 active，背景寄發開通通知信
+    if prev_status == "pending" and pub.get("status") == "active":
+        mailer.notify_user_account_approved(pub)
+
+    return jsonify(pub)
 
 
 @bp.delete("/api/users/<int:user_id>")
@@ -221,3 +240,37 @@ def delete_user(user_id):
     if not ok:
         return jsonify(error=err), code
     return jsonify(ok=True)
+
+
+# ==================== 系統郵件通知設定（Admin 專用） ====================
+
+@bp.get("/api/admin/mail-config")
+@admin_required
+def get_mail_config():
+    return jsonify(mailer.public_mail_config())
+
+
+@bp.put("/api/admin/mail-config")
+@admin_required
+def update_mail_config():
+    data = request.get_json(silent=True) or {}
+    try:
+        mailer.save_mail_config(data)
+    except (ValueError, TypeError) as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(mailer.public_mail_config())
+
+
+@bp.post("/api/admin/mail-test")
+@admin_required
+def test_mail_delivery():
+    data = request.get_json(silent=True) or {}
+    cfg = mailer.load_mail_config()
+    to_email = str(data.get("to_email") or cfg.get("admin_notify_email") or cfg.get("smtp_user") or "").strip()
+    if not to_email:
+        return jsonify(error="請先填寫收件測試信箱"), 400
+    try:
+        mailer.send_test_email(to_email)
+    except Exception as e:
+        return jsonify(error=str(e)), 503
+    return jsonify(ok=True, to=to_email, message=f"測試信已成功寄送至 {to_email}")

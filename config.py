@@ -8,6 +8,7 @@ DB_PATH = os.path.join(BASE_DIR, "sop.db")
 MEDIA_DIR = os.path.join(BASE_DIR, "sop_media")
 BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 SECRET_FILE = os.path.join(BASE_DIR, ".secret_key")
+MAIL_CONFIG_FILE = os.path.join(BASE_DIR, ".mail_config.json")
 
 # 服務（純 HTTP + waitress，比照 moto；手機遠端 PWA 走 Tailscale Serve 反向代理）
 HOST = "0.0.0.0"

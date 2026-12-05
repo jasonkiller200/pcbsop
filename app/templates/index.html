@@ -63,6 +63,9 @@
             <button type="button" id="login-pw-toggle" class="pw-toggle-btn" aria-pressed="false" data-i18n-aria-label="showPassword" data-i18n-title="showPassword" aria-label="顯示密碼" title="顯示密碼"><span data-icon="eye" data-size="18"></span></button>
           </div>
         </div>
+        <div class="forgot-link-row">
+          <button type="button" id="forgot-pw-link" class="link-inline-btn" data-i18n="forgotPasswordLink">忘記密碼？透過 Email 驗證重設</button>
+        </div>
         <button type="submit" id="login-submit-btn" class="login-submit-btn" data-i18n="loginBtn">登入</button>
         <p id="login-error" class="login-error hidden" role="alert"></p>
       </form>
@@ -75,6 +78,10 @@
         <label for="reg-display-name">
           <span data-i18n="regDisplayName">姓名／顯示名稱</span>
           <input id="reg-display-name" data-i18n-placeholder="regDisplayNamePlaceholder" placeholder="例：陳工程師" required>
+        </label>
+        <label for="reg-email">
+          <span data-i18n="regEmail">Email 信箱（審核通知與密碼找回用）</span>
+          <input id="reg-email" type="email" autocomplete="email" data-i18n-placeholder="regEmailPlaceholder" placeholder="例：name@company.com" required>
         </label>
         <label for="reg-org-name">
           <span data-i18n="regOrgName">公司／部門（選填）</span>
@@ -91,6 +98,37 @@
         <button type="submit" id="reg-submit-btn" class="login-submit-btn" data-i18n="regSubmitBtn">送出註冊申請</button>
         <p id="register-error" class="login-error hidden" role="alert"></p>
       </form>
+
+      <!-- 忘記密碼 Email 6 碼 OTP 認證重設表單 -->
+      <div id="forgot-box" class="login-card hidden">
+        <h2 style="margin:0 0 10px;font-size:17px" data-i18n="forgotTitle">忘記／重設登入密碼</h2>
+        <form id="forgot-send-form" style="display:flex;flex-direction:column;gap:12px">
+          <label for="forgot-identifier">
+            <span data-i18n="forgotIdentLabel">登入帳號或註冊 Email</span>
+            <input id="forgot-identifier" data-i18n-placeholder="forgotIdentPlaceholder" placeholder="輸入您的帳號或綁定之 Email" required>
+          </label>
+          <button type="submit" id="forgot-send-btn" class="login-submit-btn" data-i18n="forgotSendCodeBtn">寄送 6 位數驗證碼</button>
+        </form>
+
+        <form id="forgot-reset-form" class="hidden" style="display:flex;flex-direction:column;gap:12px;margin-top:8px">
+          <div id="forgot-sent-banner" class="otp-hint-banner"></div>
+          <label for="forgot-code">
+            <span data-i18n="forgotCodeLabel">6 位數驗證碼</span>
+            <input id="forgot-code" inputmode="numeric" maxlength="6" data-i18n-placeholder="forgotCodePlaceholder" placeholder="輸入信中 6 位數字" required>
+          </label>
+          <label for="forgot-new-password">
+            <span data-i18n="forgotNewPwLabel">設定新密碼（至少 6 字元）</span>
+            <input id="forgot-new-password" type="password" minlength="6" autocomplete="new-password" required>
+          </label>
+          <button type="submit" id="forgot-reset-btn" class="login-submit-btn" data-i18n="forgotResetBtn">驗證並更新密碼</button>
+          <button type="button" id="forgot-resend-btn" class="btn-ghost" data-i18n="forgotResendBtn">重新寄送驗證碼</button>
+        </form>
+
+        <p id="forgot-error" class="login-error hidden" role="alert"></p>
+        <div style="margin-top:10px;text-align:center">
+          <button type="button" id="forgot-back-login-btn" class="link-inline-btn" data-i18n="backToLoginBtn">返回登入畫面</button>
+        </div>
+      </div>
 
       <div id="register-success-box" class="register-success-box hidden" role="status">
         <div class="register-success-title"><span data-icon="checkCircle" data-size="18"></span><span data-i18n="regSuccessTitle">註冊申請已送出！</span></div>
@@ -124,7 +162,10 @@
           <button type="button" class="lang-btn" data-lang="zh" aria-pressed="true">中</button>
           <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
         </div>
-        <span id="me-display"></span>
+        <button type="button" id="account-btn" class="topbar-user-btn" data-i18n-title="accountBtnTitle" title="個人帳號與密碼／信箱設定">
+          <span data-icon="user" data-size="15"></span>
+          <span id="me-display"></span>
+        </button>
         <button type="button" id="logout-btn" data-i18n="logout">登出</button>
       </div>
     </header>

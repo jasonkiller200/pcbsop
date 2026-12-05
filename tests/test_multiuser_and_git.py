@@ -17,6 +17,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MEDIA_DIR", str(tmp_path / "media"))
     monkeypatch.setattr(config, "BACKUP_DIR", str(tmp_path / "backups"))
     monkeypatch.setattr(config, "SECRET_FILE", str(tmp_path / ".secret"))
+    monkeypatch.setattr(config, "MAIL_CONFIG_FILE", str(tmp_path / ".mail.json"))
     monkeypatch.setattr(config, "DEFAULT_ADMIN_PASSWORD", "adminpass123")
     app = create_app()
     app.config["TESTING"] = True
@@ -31,15 +32,18 @@ def _login(c, username="ralf", password="adminpass123"):
 
 
 def test_self_registration_approval_and_billing_privacy(client):
-    # 1. 公開自行註冊（密碼過短 → 400；正常註冊 → 201 pending；重複帳號 → 409）
-    r_short = client.post("/api/register", json={"username": "alice", "password": "123"})
+    # 1. 公開自行註冊（密碼過短或未填 Email → 400；正常註冊 → 201 pending；重複帳號/Email → 409）
+    r_short = client.post("/api/register", json={"username": "alice", "password": "123", "email": "alice@example.com"})
     assert r_short.status_code == 400
+    r_no_mail = client.post("/api/register", json={"username": "alice", "password": "alicepass1"})
+    assert r_no_mail.status_code == 400
 
     r_reg = client.post(
         "/api/register",
         json={
             "username": "alice",
             "password": "alicepass1",
+            "email": "alice@example.com",
             "display_name": "陳愛麗",
             "org_name": "精密機械一部",
             "contact_info": "ext-888",
@@ -50,9 +54,14 @@ def test_self_registration_approval_and_billing_privacy(client):
 
     r_dup = client.post(
         "/api/register",
-        json={"username": "alice", "password": "alicepass1"},
+        json={"username": "alice", "password": "alicepass1", "email": "other@example.com"},
     )
     assert r_dup.status_code == 409
+    r_dup_mail = client.post(
+        "/api/register",
+        json={"username": "alice2", "password": "alicepass1", "email": "alice@example.com"},
+    )
+    assert r_dup_mail.status_code == 409
 
     # 2. 尚未審核前無法登入（403 account_pending）
     r_pending = client.post("/api/login", json={"username": "alice", "password": "alicepass1"})

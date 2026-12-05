@@ -7,11 +7,12 @@ import os
 import sqlite3
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA_TABLES = (
     "meta",
     "users",
+    "email_verifications",
     "sops",
     "sop_permissions",
     "sop_revisions",
@@ -36,6 +37,8 @@ CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL UNIQUE,
   display_name TEXT,
+  email TEXT,
+  email_verified INTEGER NOT NULL DEFAULT 0,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'operator',
   status TEXT NOT NULL DEFAULT 'active',
@@ -48,6 +51,20 @@ CREATE TABLE IF NOT EXISTS users (
   billing_note TEXT,
   created_at TEXT NOT NULL
 );
+
+-- 信箱驗證與忘記密碼單次驗證碼（僅存雜湊值、10 分鐘效期、最多嘗試 5 次）
+CREATE TABLE IF NOT EXISTS email_verifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_email_verif_user ON email_verifications(user_id, purpose, created_at);
 
 -- SOP 主檔（預設私有：owner_id + sop_permissions 控制可見與共同編輯）
 CREATE TABLE IF NOT EXISTS sops (
@@ -254,6 +271,11 @@ def _migrate(conn: sqlite3.Connection, from_version: int) -> None:
         conn.execute(
             "UPDATE sop_steps SET step_uid = 'legacy-' || sop_id || '-' || seq WHERE step_uid IS NULL"
         )
+
+    if from_version < 4:
+        _ensure_column(conn, "users", "email", "TEXT")
+        _ensure_column(conn, "users", "email_verified", "INTEGER NOT NULL DEFAULT 0")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)")
 
 
 def init_db(db_path: str) -> None:

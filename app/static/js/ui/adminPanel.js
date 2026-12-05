@@ -10,9 +10,10 @@ import { confirmModal } from "./modal.js";
 import { deleteSopWithConfirm, escapeHtml } from "./sopList.js";
 import { pickLang, t } from "./i18n.js";
 
-let activeSubtab = "users"; // 'users' | 'permissions'
+let activeSubtab = "users"; // 'users' | 'permissions' | 'mail'
 let cachedUsers = [];
 let cachedSops = [];
+let cachedMailCfg = null;
 let userSearchQuery = "";
 let userStatusFilter = "all";
 let sopSearchQuery = "";
@@ -111,9 +112,14 @@ export async function refreshPendingBadgeSilently() {
 }
 
 async function reloadAdminData() {
-  const [users, sops] = await Promise.all([api("/api/users"), api("/api/sops")]);
+  const [users, sops, mailCfg] = await Promise.all([
+    api("/api/users"),
+    api("/api/sops"),
+    api("/api/admin/mail-config").catch(() => null),
+  ]);
   cachedUsers = Array.isArray(users) ? users : [];
   cachedSops = Array.isArray(sops) ? sops : [];
+  cachedMailCfg = mailCfg;
   const pendingCnt = cachedUsers.filter((u) => u.status === "pending").length;
   updatePendingNavBadge(pendingCnt);
 }
@@ -147,6 +153,10 @@ function openUserLicenseModal(user = null, { approveMode = false } = {}) {
         <label>
           <span>${escapeHtml(t("regDisplayName"))}</span>
           <input id="adm-u-display" value="${escapeHtml(user?.display_name || "")}" placeholder="${escapeHtml(t("regDisplayNamePlaceholder"))}">
+        </label>
+        <label>
+          <span>${escapeHtml(t("regEmail"))}</span>
+          <input type="email" id="adm-u-email" value="${escapeHtml(user?.email || "")}" placeholder="${escapeHtml(t("regEmailPlaceholder"))}">
         </label>
         <label>
           <span>${escapeHtml(t("regOrgName"))}</span>
@@ -234,6 +244,7 @@ function openUserLicenseModal(user = null, { approveMode = false } = {}) {
     const pwRaw = card.querySelector("#adm-u-pw").value;
     const body = {
       display_name: card.querySelector("#adm-u-display").value.trim(),
+      email: card.querySelector("#adm-u-email").value.trim() || null,
       org_name: card.querySelector("#adm-u-org").value.trim() || null,
       contact_info: card.querySelector("#adm-u-contact").value.trim() || null,
       role: card.querySelector("#adm-u-role").value,
@@ -414,6 +425,7 @@ function renderUsersTabHtml() {
     const hay = [
       u.username,
       u.display_name,
+      u.email,
       u.org_name,
       u.contact_info,
       u.billing_note,
@@ -454,6 +466,7 @@ function renderUsersTabHtml() {
           const aiText = u.ai_enabled !== false ? "AI: ON" : "AI: OFF";
 
           const metaParts = [
+            u.email ? `✉️ ${escapeHtml(u.email)}` : "",
             u.org_name ? `🏢 ${escapeHtml(u.org_name)}` : "",
             u.contact_info ? `📞 ${escapeHtml(u.contact_info)}` : "",
             `${escapeHtml(t("adminRoleLabel"))}: ${escapeHtml(t(`role_${u.role}`))}`,
@@ -601,6 +614,88 @@ function renderPermissionsTabHtml() {
   `;
 }
 
+function renderMailTabHtml() {
+  const c = cachedMailCfg || {
+    enabled: false,
+    ready: false,
+    smtp_host: "smtp.gmail.com",
+    smtp_port: 587,
+    smtp_user: "",
+    has_password: false,
+    masked_password: "",
+    sender_name: "PCB 鑽孔機裝配 SOP 系統",
+    admin_notify_email: "",
+    notify_on_register: true,
+    notify_on_approve: true,
+  };
+
+  const statusPill = c.ready
+    ? `<span class="status-pill st-active">${icon("checkCircle", 13)} ${escapeHtml(t("adminMailStatusReady"))}</span>`
+    : `<span class="status-pill st-pending">${escapeHtml(t("adminMailStatusOff"))}</span>`;
+
+  const passHint = c.has_password
+    ? `<span class="muted" style="font-size:12px;font-weight:400">${escapeHtml(
+        t("adminMailPassKeepHint", { masked: c.masked_password })
+      )}</span>`
+    : "";
+
+  return `
+    <form id="adm-mail-form" class="admin-user-card" style="flex-direction:column;align-items:stretch;gap:16px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+        <label class="checkbox-inline-row" style="font-weight:700;font-size:15px">
+          <input type="checkbox" id="adm-mail-enabled" ${c.enabled ? "checked" : ""}>
+          <span>${escapeHtml(t("adminMailEnabledLabel"))}</span>
+        </label>
+        ${statusPill}
+      </div>
+
+      <div class="admin-form-grid">
+        <label>
+          <span>${escapeHtml(t("adminMailHostLabel"))}</span>
+          <input id="adm-mail-host" value="${escapeHtml(c.smtp_host || "smtp.gmail.com")}" required>
+        </label>
+        <label>
+          <span>${escapeHtml(t("adminMailPortLabel"))}</span>
+          <input type="number" id="adm-mail-port" value="${escapeHtml(String(c.smtp_port || 587))}" required>
+        </label>
+        <label>
+          <span>${escapeHtml(t("adminMailUserLabel"))}</span>
+          <input type="email" id="adm-mail-user" value="${escapeHtml(c.smtp_user || "")}" placeholder="example@gmail.com">
+        </label>
+        <label>
+          <span>${escapeHtml(t("adminMailPassLabel"))}</span>
+          <input type="password" id="adm-mail-pass" placeholder="${escapeHtml(t("adminMailPassPlaceholder"))}" autocomplete="new-password">
+          ${passHint}
+        </label>
+        <label>
+          <span>${escapeHtml(t("adminMailSenderLabel"))}</span>
+          <input id="adm-mail-sender" value="${escapeHtml(c.sender_name || "")}">
+        </label>
+        <label>
+          <span>${escapeHtml(t("adminMailAdminToLabel"))}</span>
+          <input type="email" id="adm-mail-admin-to" value="${escapeHtml(c.admin_notify_email || "")}" placeholder="example@gmail.com">
+        </label>
+      </div>
+
+      <div class="admin-license-box" style="margin-top:0">
+        <label class="admin-form-full checkbox-inline-row">
+          <input type="checkbox" id="adm-mail-notify-reg" ${c.notify_on_register ? "checked" : ""}>
+          <span>${escapeHtml(t("adminMailNotifyReg"))}</span>
+        </label>
+        <label class="admin-form-full checkbox-inline-row">
+          <input type="checkbox" id="adm-mail-notify-approve" ${c.notify_on_approve ? "checked" : ""}>
+          <span>${escapeHtml(t("adminMailNotifyApprove"))}</span>
+        </label>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px">
+        <button type="button" id="adm-mail-test-btn" class="btn-ghost">${icon("mail", 15)}<span id="adm-mail-test-label">${escapeHtml(t("adminMailTestBtn"))}</span></button>
+        <button type="submit" id="adm-mail-save-btn" class="btn-cta">${icon("save", 15)}<span>${escapeHtml(t("adminMailSaveBtn"))}</span></button>
+      </div>
+    </form>
+  `;
+}
+
 export function renderAdminPanel() {
   const root = document.getElementById("admin-view");
   if (!root) return;
@@ -641,10 +736,19 @@ export function renderAdminPanel() {
       <button type="button" class="admin-subtab ${activeSubtab === "permissions" ? "active" : ""}" data-tab="permissions">
         ${icon("globe", 16)}<span>${escapeHtml(t("adminTabPermissions"))}</span>
       </button>
+      <button type="button" class="admin-subtab ${activeSubtab === "mail" ? "active" : ""}" data-tab="mail">
+        ${icon("mail", 16)}<span>${escapeHtml(t("adminTabMail"))}</span>
+      </button>
     </div>
 
     <div id="admin-tab-body">
-      ${activeSubtab === "users" ? renderUsersTabHtml() : renderPermissionsTabHtml()}
+      ${
+        activeSubtab === "users"
+          ? renderUsersTabHtml()
+          : activeSubtab === "permissions"
+            ? renderPermissionsTabHtml()
+            : renderMailTabHtml()
+      }
     </div>
   `;
 
@@ -714,7 +818,7 @@ export function renderAdminPanel() {
         }
       });
     });
-  } else {
+  } else if (activeSubtab === "permissions") {
     const sopSearch = root.querySelector("#adm-sop-search");
     if (sopSearch) {
       sopSearch.addEventListener("input", () => {
@@ -752,6 +856,64 @@ export function renderAdminPanel() {
           },
         });
       });
+    });
+  } else if (activeSubtab === "mail") {
+    const mailForm = root.querySelector("#adm-mail-form");
+    const saveBtn = root.querySelector("#adm-mail-save-btn");
+    const testBtn = root.querySelector("#adm-mail-test-btn");
+    const testLabel = root.querySelector("#adm-mail-test-label");
+
+    const collectMailBody = () => ({
+      enabled: root.querySelector("#adm-mail-enabled").checked,
+      smtp_host: root.querySelector("#adm-mail-host").value.trim(),
+      smtp_port: Number(root.querySelector("#adm-mail-port").value || 587),
+      smtp_user: root.querySelector("#adm-mail-user").value.trim(),
+      app_password: root.querySelector("#adm-mail-pass").value,
+      sender_name: root.querySelector("#adm-mail-sender").value.trim(),
+      admin_notify_email: root.querySelector("#adm-mail-admin-to").value.trim(),
+      notify_on_register: root.querySelector("#adm-mail-notify-reg").checked,
+      notify_on_approve: root.querySelector("#adm-mail-notify-approve").checked,
+    });
+
+    mailForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      saveBtn.disabled = true;
+      try {
+        cachedMailCfg = await api("/api/admin/mail-config", {
+          method: "PUT",
+          body: collectMailBody(),
+        });
+        if (adminCallbacks.showToast) adminCallbacks.showToast(t("adminMailSavedToast"));
+        renderAdminPanel();
+      } catch (err) {
+        if (adminCallbacks.showToast) adminCallbacks.showToast(err.message, true);
+        saveBtn.disabled = false;
+      }
+    });
+
+    testBtn.addEventListener("click", async () => {
+      testBtn.disabled = true;
+      if (testLabel) testLabel.textContent = t("adminMailTesting");
+      try {
+        cachedMailCfg = await api("/api/admin/mail-config", {
+          method: "PUT",
+          body: collectMailBody(),
+        });
+        const to = cachedMailCfg.admin_notify_email || cachedMailCfg.smtp_user;
+        const res = await api("/api/admin/mail-test", {
+          method: "POST",
+          body: { to_email: to },
+        });
+        if (adminCallbacks.showToast) {
+          adminCallbacks.showToast(t("adminMailTestSuccessToast", { to: res.to || to }));
+        }
+        renderAdminPanel();
+      } catch (err) {
+        if (adminCallbacks.showToast) adminCallbacks.showToast(err.message, true);
+      } finally {
+        testBtn.disabled = false;
+        if (testLabel) testLabel.textContent = t("adminMailTestBtn");
+      }
     });
   }
 }

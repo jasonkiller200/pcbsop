@@ -25,6 +25,7 @@ import {
   refreshPendingBadgeSilently,
   updatePendingNavBadge,
 } from "./ui/adminPanel.js";
+import { openAccountModal } from "./ui/accountModal.js";
 import { closeAiDrawer } from "./ui/aiAssistant.js";
 import { applyI18nToDom, getLang, initLang, setLang, t } from "./ui/i18n.js";
 
@@ -38,6 +39,17 @@ const registerSuccessBox = document.getElementById("register-success-box");
 const regBackLoginBtn = document.getElementById("reg-back-login-btn");
 const regSubmitBtn = document.getElementById("reg-submit-btn");
 const registerError = document.getElementById("register-error");
+const forgotPwLink = document.getElementById("forgot-pw-link");
+const forgotBox = document.getElementById("forgot-box");
+const forgotSendForm = document.getElementById("forgot-send-form");
+const forgotResetForm = document.getElementById("forgot-reset-form");
+const forgotSendBtn = document.getElementById("forgot-send-btn");
+const forgotResetBtn = document.getElementById("forgot-reset-btn");
+const forgotResendBtn = document.getElementById("forgot-resend-btn");
+const forgotBackLoginBtn = document.getElementById("forgot-back-login-btn");
+const forgotSentBanner = document.getElementById("forgot-sent-banner");
+const forgotError = document.getElementById("forgot-error");
+const accountBtn = document.getElementById("account-btn");
 const loginPassword = document.getElementById("login-password");
 const loginPwToggle = document.getElementById("login-pw-toggle");
 const loginSubmitBtn = document.getElementById("login-submit-btn");
@@ -64,25 +76,48 @@ let lastBackupMtime = null;
 let backupBusy = false;
 
 function switchAuthTab(mode) {
-  const isLogin = mode !== "register";
+  const isLogin = mode === "login";
+  const isReg = mode === "register";
+  const isForgot = mode === "forgot";
+  const authTabsWrap = document.querySelector("#login-view .auth-tabs");
+  if (authTabsWrap) authTabsWrap.classList.toggle("hidden", isForgot);
+
   if (authTabLogin) {
     authTabLogin.classList.toggle("active", isLogin);
     authTabLogin.setAttribute("aria-selected", isLogin ? "true" : "false");
   }
   if (authTabRegister) {
-    authTabRegister.classList.toggle("active", !isLogin);
-    authTabRegister.setAttribute("aria-selected", !isLogin ? "true" : "false");
+    authTabRegister.classList.toggle("active", isReg);
+    authTabRegister.setAttribute("aria-selected", isReg ? "true" : "false");
   }
   loginForm.classList.toggle("hidden", !isLogin);
-  if (registerForm) registerForm.classList.toggle("hidden", isLogin);
+  if (registerForm) registerForm.classList.toggle("hidden", !isReg);
+  if (forgotBox) forgotBox.classList.toggle("hidden", !isForgot);
+  if (isForgot && forgotSendForm && forgotResetForm) {
+    forgotSendForm.classList.remove("hidden");
+    forgotResetForm.classList.add("hidden");
+  }
   if (registerSuccessBox) registerSuccessBox.classList.add("hidden");
   loginError.classList.add("hidden");
   if (registerError) registerError.classList.add("hidden");
+  if (forgotError) forgotError.classList.add("hidden");
 }
 
 if (authTabLogin) authTabLogin.addEventListener("click", () => switchAuthTab("login"));
 if (authTabRegister) authTabRegister.addEventListener("click", () => switchAuthTab("register"));
 if (regBackLoginBtn) regBackLoginBtn.addEventListener("click", () => switchAuthTab("login"));
+if (forgotPwLink) {
+  forgotPwLink.addEventListener("click", () => {
+    const prefill = document.getElementById("login-username")?.value.trim() || "";
+    switchAuthTab("forgot");
+    const identEl = document.getElementById("forgot-identifier");
+    if (identEl) {
+      if (prefill) identEl.value = prefill;
+      identEl.focus();
+    }
+  });
+}
+if (forgotBackLoginBtn) forgotBackLoginBtn.addEventListener("click", () => switchAuthTab("login"));
 
 function renderBackupStatus() {
   if (!backupLastTime) return;
@@ -421,6 +456,7 @@ if (registerForm) {
     if (registerError) registerError.classList.add("hidden");
     const username = document.getElementById("reg-username").value.trim();
     const display_name = document.getElementById("reg-display-name").value.trim();
+    const email = document.getElementById("reg-email").value.trim();
     const org_name = document.getElementById("reg-org-name").value.trim();
     const contact_info = document.getElementById("reg-contact").value.trim();
     const password = document.getElementById("reg-password").value;
@@ -435,6 +471,7 @@ if (registerForm) {
         body: {
           username,
           display_name,
+          email,
           org_name,
           contact_info,
           password,
@@ -455,6 +492,98 @@ if (registerForm) {
         regSubmitBtn.textContent = t("regSubmitBtn");
       }
     }
+  });
+}
+
+// 忘記密碼：第 1 步寄送 6 碼 OTP，第 2 步驗證並設定新密碼
+async function sendForgotCode() {
+  if (forgotError) forgotError.classList.add("hidden");
+  const identifier = document.getElementById("forgot-identifier").value.trim();
+  if (!identifier) return;
+  if (forgotSendBtn) {
+    forgotSendBtn.disabled = true;
+    forgotSendBtn.textContent = t("forgotSendingCode");
+  }
+  if (forgotResendBtn) forgotResendBtn.disabled = true;
+  try {
+    const res = await api("/api/auth/forgot-password", {
+      method: "POST",
+      body: { identifier },
+    });
+    if (forgotSendForm) forgotSendForm.classList.add("hidden");
+    if (forgotResetForm) forgotResetForm.classList.remove("hidden");
+    if (forgotSentBanner) {
+      forgotSentBanner.textContent = res.message || t("forgotCodeSentHint");
+    }
+    document.getElementById("forgot-code")?.focus();
+  } catch (err) {
+    if (forgotError) {
+      forgotError.textContent = err.message;
+      forgotError.classList.remove("hidden");
+    }
+  } finally {
+    if (forgotSendBtn) {
+      forgotSendBtn.disabled = false;
+      forgotSendBtn.textContent = t("forgotSendCodeBtn");
+    }
+    if (forgotResendBtn) forgotResendBtn.disabled = false;
+  }
+}
+
+if (forgotSendForm) {
+  forgotSendForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendForgotCode();
+  });
+}
+if (forgotResendBtn) {
+  forgotResendBtn.addEventListener("click", () => sendForgotCode());
+}
+if (forgotResetForm) {
+  forgotResetForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (forgotError) forgotError.classList.add("hidden");
+    const identifier = document.getElementById("forgot-identifier").value.trim();
+    const code = document.getElementById("forgot-code").value.trim();
+    const new_password = document.getElementById("forgot-new-password").value;
+    if (forgotResetBtn) {
+      forgotResetBtn.disabled = true;
+      forgotResetBtn.textContent = t("forgotResetting");
+    }
+    try {
+      await api("/api/auth/reset-password", {
+        method: "POST",
+        body: { identifier, code, new_password },
+      });
+      forgotResetForm.reset();
+      switchAuthTab("login");
+      const loginUserEl = document.getElementById("login-username");
+      if (loginUserEl) loginUserEl.value = identifier;
+      loginPassword.focus();
+      showToast(t("forgotSuccessToast"));
+    } catch (err) {
+      if (forgotError) {
+        forgotError.textContent = err.message;
+        forgotError.classList.remove("hidden");
+      }
+    } finally {
+      if (forgotResetBtn) {
+        forgotResetBtn.disabled = false;
+        forgotResetBtn.textContent = t("forgotResetBtn");
+      }
+    }
+  });
+}
+
+if (accountBtn) {
+  accountBtn.addEventListener("click", () => {
+    openAccountModal({
+      showToast,
+      onProfileUpdated: (updated) => {
+        state.me = updated;
+        syncLangButtons();
+      },
+    });
   });
 }
 
