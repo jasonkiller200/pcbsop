@@ -335,42 +335,7 @@
 .capture-card h3 { font-size: 15px; color: var(--color-text); }
 .capture-photo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .capture-preview-list {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.capture-preview-item {
-  position: relative;
-  width: 84px;
-  height: 84px;
-}
-.photo-preview {
-  width: 84px;
-  height: 84px;
-  object-fit: cover;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  cursor: pointer;
-  display: block;
-}
-.capture-preview-del {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  background: var(--color-danger);
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
-}
-.capture-preview-del:hover {
-  background: var(--color-danger-hover);
+  width: 100%;
 }
 .capture-input-row {
   display: flex;

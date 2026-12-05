@@ -363,9 +363,11 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       </div>
 
       <div class="editor-action-bar">
-        <button type="submit" id="ed-save-btn" class="btn-primary">${escapeHtml(t("saveStepBtn"))}</button>
+        <button type="submit" id="ed-save-btn" class="btn-primary">${icon("save", 15)}<span>${escapeHtml(t("saveStepBtn"))}</span></button>
+        <button type="button" id="ed-polish-btn" class="btn-ghost">${icon("sparkles", 15)}<span>${escapeHtml(t("polishStepBtn"))}</span></button>
+        <button type="button" id="ed-polish-translate-btn" class="btn-accent-soft">${icon("sparkles", 15)}<span>${escapeHtml(t("polishAndTranslateBtn"))}</span></button>
         <button type="button" id="ed-translate-btn" class="btn-accent-soft hidden">${escapeHtml(t("promptTranslateBtn"))}</button>
-        <button type="button" id="ed-translate-direct-btn" class="btn-ghost">${escapeHtml(t("translateStepBtn"))}</button>
+        <button type="button" id="ed-translate-direct-btn" class="btn-ghost">${icon("languages", 15)}<span>${escapeHtml(t("translateStepBtn"))}</span></button>
         <span id="ed-translate-status" class="translate-status-msg"></span>
       </div>
     </form>
@@ -422,13 +424,79 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     });
   });
 
-  // 儲存步驟
+  // 儲存步驟、AI 中文潤飾、單步翻譯
   const saveForm = pane.querySelector("#step-edit-form");
   const saveBtn = pane.querySelector("#ed-save-btn");
+  const polishBtn = pane.querySelector("#ed-polish-btn");
+  const polishTransBtn = pane.querySelector("#ed-polish-translate-btn");
   const promptTransBtn = pane.querySelector("#ed-translate-btn");
   const directTransBtn = pane.querySelector("#ed-translate-direct-btn");
   const transStatus = pane.querySelector("#ed-translate-status");
   const transBadge = pane.querySelector("#ed-trans-badge");
+
+  function setAiActionBusy(busy) {
+    saveBtn.disabled = busy;
+    polishBtn.disabled = busy;
+    polishTransBtn.disabled = busy;
+    promptTransBtn.disabled = busy;
+    directTransBtn.disabled = busy;
+  }
+
+  async function runPolish(alsoTranslate = false) {
+    const titleZh = pane.querySelector("#ed-title-zh").value.trim();
+    if (!titleZh) {
+      if (showToast) showToast(t("stepTitleZhRequired"), true);
+      pane.querySelector("#ed-title-zh").focus();
+      return;
+    }
+    setAiActionBusy(true);
+    transStatus.textContent = t(alsoTranslate ? "polishAndTranslatingStatus" : "polishingStatus");
+    transStatus.classList.remove("err");
+    try {
+      const res = await api(`/api/steps/${step.id}/polish`, {
+        method: "POST",
+        body: {
+          title_zh: titleZh,
+          content_zh: pane.querySelector("#ed-content-zh").value,
+          warnings_zh: pane.querySelector("#ed-warnings-zh").value,
+          tool: pane.querySelector("#ed-tool").value.trim(),
+          spec: pane.querySelector("#ed-spec").value.trim(),
+          also_translate: alsoTranslate,
+        },
+      });
+      const autoFilled = Array.isArray(res.auto_filled) ? res.auto_filled : [];
+      const transErr = res.translation_error || null;
+      delete res.auto_filled;
+      delete res.translation_error;
+      Object.assign(step, res);
+      if (onStepUpdated) onStepUpdated(step);
+      renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToast });
+
+      const fieldNameMap = {
+        warnings_zh: t("stepWarningsLabel"),
+        tool: t("toolFieldLabel"),
+        spec: t("specFieldLabel"),
+      };
+      const filledLabels = autoFilled.map((k) => fieldNameMap[k] || k).join("、");
+      const suffix = filledLabels ? t("polishAutoFilledSuffix", { fields: filledLabels }) : "";
+
+      if (alsoTranslate && transErr) {
+        if (showToast) showToast(t("polishPartialWarnToast", { msg: transErr }), true);
+      } else if (alsoTranslate) {
+        if (showToast) showToast(t("polishAndTranslateToast") + suffix);
+      } else {
+        if (showToast) showToast(t("polishSuccessToast") + suffix);
+      }
+    } catch (err) {
+      transStatus.textContent = err.message;
+      transStatus.classList.add("err");
+      if (showToast) showToast(err.message, true);
+      setAiActionBusy(false);
+    }
+  }
+
+  polishBtn.addEventListener("click", () => runPolish(false));
+  polishTransBtn.addEventListener("click", () => runPolish(true));
 
   saveForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -469,8 +537,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
 
   // 單步翻譯
   async function runTranslate() {
-    promptTransBtn.disabled = true;
-    directTransBtn.disabled = true;
+    setAiActionBusy(true);
     transStatus.textContent = t("translatingStatus");
     transStatus.classList.remove("err");
     try {
@@ -488,8 +555,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       promptTransBtn.textContent = t("retryTranslateBtn");
       if (showToast) showToast(err.message, true);
     } finally {
-      promptTransBtn.disabled = false;
-      directTransBtn.disabled = false;
+      setAiActionBusy(false);
     }
   }
   promptTransBtn.addEventListener("click", runTranslate);

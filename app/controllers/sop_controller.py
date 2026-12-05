@@ -179,19 +179,48 @@ def add_step(sop_id):
     if not title:
         return jsonify(error="請輸入步驟標題"), 400
     photo_names = []
-    for f in request.files.getlist("photo"):
-        if f is not None and f.filename:
-            photo_names.append(save_upload(f))
+    extra_bases = []
+    pending_sidecars = []
+    raw_files = [f for f in request.files.getlist("photo") if f is not None and f.filename]
+    for idx, f in enumerate(raw_files):
+        saved_name = save_upload(f)
+        photo_names.append(saved_name)
+        ann_str = request.form.get(f"photo_ann_{idx}")
+        if ann_str:
+            try:
+                ann_obj = json.loads(ann_str)
+            except ValueError:
+                ann_obj = None
+            if isinstance(ann_obj, dict) and isinstance(ann_obj.get("shapes"), list) and ann_obj["shapes"]:
+                bf = request.files.get(f"photo_base_{idx}")
+                base_name = save_upload(bf) if (bf is not None and bf.filename) else saved_name
+                if base_name != saved_name:
+                    extra_bases.append(base_name)
+                pending_sidecars.append((
+                    saved_name,
+                    {
+                        "version": 1,
+                        "base_photo": base_name,
+                        "shapes": ann_obj["shapes"],
+                        "next_callout": int(ann_obj.get("next_callout") or 1),
+                        "canvas_w": ann_obj.get("canvas_w"),
+                        "canvas_h": ann_obj.get("canvas_h"),
+                    },
+                ))
     try:
         step_id, existed = sop_model.add_step_to_draft(
             _db(), sop_id, title, content,
             photo_names, client_uuid,
         )
     except ValueError as e:
-        delete_media(photo_names)
+        delete_media(photo_names + extra_bases)
         return jsonify(error=str(e)), 404
-    if existed and photo_names:
-        delete_media(photo_names)  # 重傳多存的照片不保留
+    if existed:
+        if photo_names or extra_bases:
+            delete_media(photo_names + extra_bases)  # 重傳多存的照片不保留
+    else:
+        for s_name, s_meta in pending_sidecars:
+            write_annotation_sidecar(s_name, s_meta)
     return jsonify(sop_model.get_step(_db(), step_id)), (200 if existed else 201)
 
 

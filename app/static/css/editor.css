@@ -832,6 +832,9 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+.ann-lbl-short {
+  display: none;
+}
 .ann-act-btn,
 .ann-close-btn {
   display: inline-flex;
@@ -1024,21 +1027,109 @@
   .ed-photo-btn {
     min-height: 40px;
   }
+  .ann-backdrop {
+    padding: 0;
+  }
   .ann-dialog {
-    height: 96dvh;
-    border-radius: 10px;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-width: none;
+    border-radius: 0;
+    border: none;
   }
-  .ann-act-btn,
-  .ann-close-btn,
-  .ann-tool-btn,
-  .ann-size-btn {
-    min-height: 42px;
+  .ann-head {
+    padding: calc(6px + env(safe-area-inset-top)) 8px 6px 10px;
+    gap: 6px;
+    flex-wrap: nowrap;
   }
-  .ann-act-btn span {
+  .ann-title {
+    font-size: 13.5px;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .ann-title-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ann-head-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin-left: auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ann-head-actions::-webkit-scrollbar {
     display: none;
   }
+  .ann-lbl-full {
+    display: none;
+  }
+  .ann-lbl-short {
+    display: inline;
+  }
+  .ann-act-btn {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 4px 6px;
+    flex-shrink: 0;
+  }
+  .ann-act-btn .ann-act-label {
+    font-size: 10.5px;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .ann-close-btn {
+    min-height: 44px;
+    min-width: 40px;
+    padding: 6px;
+    flex-shrink: 0;
+  }
+  .ann-toolbar {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .ann-tool-group {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .ann-tool-group::-webkit-scrollbar {
+    display: none;
+  }
+  .ann-tool-btn {
+    flex-shrink: 0;
+    min-height: 38px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .ann-style-group {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
   .ann-color-swatch {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
+  }
+  .ann-size-btn {
+    min-height: 36px;
+    min-width: 34px;
+    padding: 4px 8px;
+  }
+  .ann-stage {
+    padding: 6px;
+  }
+  .ann-foot {
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) 12px;
+    gap: 8px;
   }
 }

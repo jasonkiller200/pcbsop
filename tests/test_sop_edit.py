@@ -631,3 +631,128 @@ def test_persistent_annotation_layers_reopen_and_gc(client, tmp_path):
     assert not os.path.isfile(media_dir / orig_name)
 
 
+def test_glossary_context_and_sop_title_sync_in_translate(client, monkeypatch):
+    _login(client)
+    sop, steps = _create_sop_with_steps(client, ("安裝主軸與止付螺絲", "量錶檢測偏擺"))
+    sid = steps[0]["id"]
+    client.put(
+        f"/api/steps/{sid}",
+        json={"content_zh": "套入華司後以扭力扳手對角鎖附", "tool": "扭力扳手", "spec": "12 N·m"},
+    )
+
+    captured_payloads = []
+
+    def fake_llm(payload, timeout=None):
+        captured_payloads.append(payload)
+        user_obj = json.loads(payload["messages"][1]["content"])
+        assert payload["temperature"] == pytest.approx(0.1)
+        glossary = user_obj["context"]["glossary_zh_to_en"]
+        assert glossary["主軸"] == "spindle"
+        assert glossary["止付螺絲"] == "set screw"
+        assert glossary["華司"] == "flat washer"
+        assert glossary["對角鎖附"] == "tighten in a diagonal (cross) pattern"
+        assert user_obj["context"]["machine_model"] == "PD-200"
+        assert user_obj["sop_title_zh"] == "主軸裝配"
+        return json.dumps(
+            {
+                "title_en": "Install Spindle and Set Screw",
+                "content_en": "1. Place the flat washer and tighten in a diagonal pattern.",
+                "warnings_en": "",
+                "check_labels_en": [],
+                "sop_title_en": "Spindle Assembly SOP",
+            }
+        )
+
+    monkeypatch.setattr(tc, "call_llm", fake_llm)
+    r = client.post(f"/api/steps/{sid}/translate")
+    assert r.status_code == 200
+    assert r.get_json()["title_en"] == "Install Spindle and Set Screw"
+
+    # 驗證空白的 SOP 英文主標題已同步自動補齊
+    sop_after = client.get(f"/api/sops/{sop['id']}").get_json()["sop"]
+    assert sop_after["title_en"] == "Spindle Assembly SOP"
+
+
+def test_polish_step_auto_extract_and_polish_translate_pipeline(client, monkeypatch):
+    _login(client)
+    sop = client.post("/api/sops", json={"title_zh": "底座組裝", "machine_model": "PD-300"}).get_json()
+    st = client.post(
+        f"/api/sops/{sop['id']}/steps",
+        data={
+            "title": "那個先把主軸軸成裝上去",
+            "content": "用內六腳扳手鎖到十二牛頓米千萬不要用鐵鎚敲",
+            # 測試快速加步驟當下即拍即標註一併帶入圖層
+            "photo": (io.BytesIO(b"cap-baked"), "cap.jpg"),
+            "photo_base_0": (io.BytesIO(b"cap-raw"), "raw.jpg"),
+            "photo_ann_0": json.dumps(
+                {
+                    "shapes": [{"type": "callout", "x": 40, "y": 40, "num": 1, "color": "#ef4444", "size": "md"}],
+                    "next_callout": 2,
+                    "canvas_w": 640,
+                    "canvas_h": 480,
+                }
+            ),
+        },
+        content_type="multipart/form-data",
+    ).get_json()
+    sid = st["id"]
+    cap_photo = st["photo_names"][0]
+
+    # 驗證快速加步驟預覽標註的圖層在步驟建立後可立即讀回重編
+    ann_resp = client.get(f"/api/steps/{sid}/photos/{cap_photo}/annotation").get_json()
+    assert ann_resp["has_layers"] is True
+    assert len(ann_resp["shapes"]) == 1
+    assert ann_resp["shapes"][0]["num"] == 1
+
+    # 先手動設定既有 tool，驗證潤飾時不會覆蓋使用者已填的欄位，只自動提煉空白的 warnings_zh 與 spec
+    client.put(f"/api/steps/{sid}", json={"tool": "M5 內六角扳手"})
+
+    def fake_llm(payload, timeout=None):
+        sys_prompt = payload["messages"][0]["content"]
+        if "製程工程師" in sys_prompt:
+            return json.dumps(
+                {
+                    "title_zh": "安裝主軸軸承並依扭力鎖固",
+                    "content_zh": "1. 將主軸軸承對準軸承座裝入。\n2. 使用內六角扳手鎖固至 12 N·m。",
+                    "warnings_zh": "嚴禁使用鐵鎚直接敲擊軸承。",
+                    "tool": "AI 猜的工具（不應覆蓋既有值）",
+                    "spec": "扭力 12 N·m",
+                },
+                ensure_ascii=False,
+            )
+        return json.dumps(
+            {
+                "title_en": "Install Spindle Bearing and Tighten to Torque",
+                "content_en": "1. Align and insert the spindle bearing into the housing.\n2. Tighten to 12 N·m with a hex key.",
+                "warnings_en": "Do not strike the bearing directly with a hammer.",
+                "check_labels_en": [],
+                "sop_title_en": "Base Assembly",
+            }
+        )
+
+    monkeypatch.setattr(tc, "call_llm", fake_llm)
+
+    r = client.post(
+        f"/api/steps/{sid}/polish",
+        json={
+            "title_zh": "那個先把主軸軸成裝上去",
+            "content_zh": "用內六腳扳手鎖到十二牛頓米千萬不要用鐵鎚敲",
+            "warnings_zh": "",
+            "tool": "M5 內六角扳手",
+            "spec": "",
+            "also_translate": True,
+        },
+    )
+    assert r.status_code == 200
+    body = r.get_json()
+    assert body["title_zh"] == "安裝主軸軸承並依扭力鎖固"
+    assert "12 N·m" in body["content_zh"]
+    assert body["warnings_zh"] == "嚴禁使用鐵鎚直接敲擊軸承。"
+    assert body["tool"] == "M5 內六角扳手"  # 保留使用者原值
+    assert body["spec"] == "扭力 12 N·m"    # 自動提煉填入
+    assert set(body["auto_filled"]) == {"warnings_zh", "spec"}
+    assert body["title_en"] == "Install Spindle Bearing and Tighten to Torque"
+    assert body["warnings_en"] == "Do not strike the bearing directly with a hammer."
+
+
+

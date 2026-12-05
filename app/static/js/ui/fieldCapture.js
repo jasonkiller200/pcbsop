@@ -14,12 +14,13 @@ import {
 } from "./revisions.js";
 import { openAiDrawer } from "./aiAssistant.js";
 import { confirmModal, promptModal } from "./modal.js";
+import { openPhotoAnnotator } from "./photoAnnotator.js";
 import { getLang, pickLang, t } from "./i18n.js";
 
 let dictation = null;
 let voiceTarget = null; // 'title' | 'content' | null
 let voiceBaseText = "";
-let currentPhotos = []; // Array<{ file: File, url: string }>
+let currentPhotos = []; // Array<{ file: File|Blob, baseFile: File|Blob, url: string, baseUrl: string, annotation: object|null }>
 let currentSop = null;
 let toastTimer = null;
 let draggedStepId = null;
@@ -176,6 +177,18 @@ async function selectStep(stepId, { fromUserClick = false } = {}) {
     const ok = await confirmDiscardIfDirty();
     if (!ok) return;
   }
+  async function refreshSopTitleIfUpdated() {
+    if (!currentSop || (currentSop.title_en && currentSop.title_en.trim())) return;
+    try {
+      const latest = await api(`/api/sops/${currentSop.id}`);
+      if (latest && latest.sop) {
+        currentSop = latest.sop;
+        state.currentSop = latest.sop;
+        renderSopHeader();
+      }
+    } catch { /* ignore */ }
+  }
+
   state.selectedStepId = stepId;
   const step = (state.steps || []).find((s) => s.id === stepId) || null;
   renderSteps();
@@ -184,6 +197,7 @@ async function selectStep(stepId, { fromUserClick = false } = {}) {
       const idx = (state.steps || []).findIndex((s) => s.id === updated.id);
       if (idx >= 0) state.steps[idx] = updated;
       renderSteps();
+      refreshSopTitleIfUpdated();
     },
     onOpenLightbox: openLightbox,
     showToast,
@@ -665,26 +679,110 @@ function renderCapturePreviews() {
   const hasAny = currentPhotos.length > 0;
   photoListEl.classList.toggle("hidden", !hasAny);
   if (photoRemove) photoRemove.classList.toggle("hidden", !hasAny);
+  if (!hasAny) return;
+
+  const grid = document.createElement("div");
+  grid.className = "ed-photo-grid";
 
   currentPhotos.forEach((entry, idx) => {
-    const wrap = document.createElement("div");
-    wrap.className = "capture-preview-item";
-    wrap.innerHTML = `
-      <img class="photo-preview" src="${entry.url}" alt="${escapeHtml(t("capturePhotoAlt"))} ${idx + 1}">
-      <button type="button" class="capture-preview-del" aria-label="${escapeHtml(t("captureRemoveOnePhoto"))}" title="${escapeHtml(t("captureRemoveOnePhoto"))}">${icon("x", 13)}</button>
+    const isPrimary = idx === 0;
+    const card = document.createElement("div");
+    card.className = `ed-photo-card${isPrimary ? " is-primary" : ""}`;
+    const primaryTag = isPrimary
+      ? `<span class="ed-photo-primary-tag">${icon("star", 11)}<span>${escapeHtml(t("photoPrimaryBadge"))}</span></span>`
+      : "";
+    const setPrimaryBtn =
+      !isPrimary && currentPhotos.length > 1
+        ? `<button type="button" class="ed-photo-btn cap-photo-primary" title="${escapeHtml(t("photoSetPrimaryBtn"))}" aria-label="${escapeHtml(t("photoSetPrimaryBtn"))}">${icon("star", 13)}</button>`
+        : "";
+
+    card.innerHTML = `
+      <div class="ed-photo-img-wrap">
+        <img src="${entry.url}" alt="${escapeHtml(t("capturePhotoAlt"))} ${idx + 1}">
+        ${primaryTag}
+      </div>
+      <div class="ed-photo-actions">
+        <button type="button" class="ed-photo-btn cap-photo-ann" title="${escapeHtml(t("photoAnnotateBtn"))}">${icon("edit", 13)}<span>${escapeHtml(t("photoAnnotateBtn"))}</span></button>
+        ${setPrimaryBtn}
+        <button type="button" class="ed-photo-btn ed-photo-del cap-photo-del" aria-label="${escapeHtml(t("photoDeleteBtn"))}" title="${escapeHtml(t("photoDeleteBtn"))}">${icon("trash", 13)}</button>
+      </div>
     `;
-    wrap.querySelector(".photo-preview").addEventListener("click", () => openLightbox(entry.url));
-    wrap.querySelector(".capture-preview-del").addEventListener("click", () => {
-      URL.revokeObjectURL(entry.url);
+
+    card.querySelector(".ed-photo-img-wrap img").addEventListener("click", () => openLightbox(entry.url));
+
+    const priBtn = card.querySelector(".cap-photo-primary");
+    if (priBtn) {
+      priBtn.addEventListener("click", () => {
+        const [picked] = currentPhotos.splice(idx, 1);
+        currentPhotos.unshift(picked);
+        renderCapturePreviews();
+      });
+    }
+
+    card.querySelector(".cap-photo-ann").addEventListener("click", () => {
+      const initAnn = entry.annotation
+        ? {
+            has_layers: true,
+            base_url: entry.baseUrl,
+            shapes: entry.annotation.shapes || [],
+            next_callout: entry.annotation.next_callout || 1,
+            canvas_w: entry.annotation.canvas_w,
+            canvas_h: entry.annotation.canvas_h,
+          }
+        : null;
+      openPhotoAnnotator({
+        src: entry.url,
+        initialAnnotation: initAnn,
+        showToast,
+        onSave: async ({ compositeBlob, baseBlob, annotation, mode }) => {
+          const compUrl = URL.createObjectURL(compositeBlob);
+          const hasShapes = annotation && Array.isArray(annotation.shapes) && annotation.shapes.length > 0;
+          if (mode === "copy") {
+            const copyBaseFile = baseBlob || entry.baseFile || entry.file;
+            const copyBaseUrl = URL.createObjectURL(copyBaseFile);
+            currentPhotos.splice(idx + 1, 0, {
+              file: compositeBlob,
+              baseFile: copyBaseFile,
+              url: compUrl,
+              baseUrl: copyBaseUrl,
+              annotation: hasShapes ? annotation : null,
+            });
+            showToast(t("photoAnnotatedCopyToast"));
+          } else {
+            if (entry.url && entry.url !== entry.baseUrl) URL.revokeObjectURL(entry.url);
+            if (baseBlob) {
+              if (entry.baseUrl) URL.revokeObjectURL(entry.baseUrl);
+              entry.baseFile = baseBlob;
+              entry.baseUrl = URL.createObjectURL(baseBlob);
+            }
+            entry.file = compositeBlob;
+            entry.url = compUrl;
+            entry.annotation = hasShapes ? annotation : null;
+            showToast(t("photoAnnotatedSavedToast"));
+          }
+          renderCapturePreviews();
+        },
+      });
+    });
+
+    card.querySelector(".cap-photo-del").addEventListener("click", () => {
+      if (entry.url) URL.revokeObjectURL(entry.url);
+      if (entry.baseUrl && entry.baseUrl !== entry.url) URL.revokeObjectURL(entry.baseUrl);
       currentPhotos.splice(idx, 1);
       renderCapturePreviews();
     });
-    photoListEl.appendChild(wrap);
+
+    grid.appendChild(card);
   });
+
+  photoListEl.appendChild(grid);
 }
 
 function clearAllCapturePhotos() {
-  currentPhotos.forEach((p) => URL.revokeObjectURL(p.url));
+  currentPhotos.forEach((p) => {
+    if (p.url) URL.revokeObjectURL(p.url);
+    if (p.baseUrl && p.baseUrl !== p.url) URL.revokeObjectURL(p.baseUrl);
+  });
   currentPhotos = [];
   if (photoInput) photoInput.value = "";
   if (galleryInput) galleryInput.value = "";
@@ -695,7 +793,14 @@ function appendCaptureFiles(fileList) {
   const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
   if (!files.length) return;
   for (const file of files) {
-    currentPhotos.push({ file, url: URL.createObjectURL(file) });
+    const u = URL.createObjectURL(file);
+    currentPhotos.push({
+      file,
+      baseFile: file,
+      url: u,
+      baseUrl: u,
+      annotation: null,
+    });
   }
   renderCapturePreviews();
 }
@@ -744,6 +849,12 @@ $("capture-form").addEventListener("submit", async (e) => {
       fd.append("content", content);
       currentPhotos.forEach((entry, idx) => {
         fd.append("photo", entry.file, entry.file.name || `step_${idx + 1}.jpg`);
+        if (entry.annotation && Array.isArray(entry.annotation.shapes) && entry.annotation.shapes.length) {
+          fd.append(`photo_ann_${idx}`, JSON.stringify(entry.annotation));
+          if (entry.baseFile && entry.baseFile !== entry.file) {
+            fd.append(`photo_base_${idx}`, entry.baseFile, `base_${idx + 1}.jpg`);
+          }
+        }
       });
       fd.append("client_uuid", client_uuid);
       createdStep = await postStep(fd);

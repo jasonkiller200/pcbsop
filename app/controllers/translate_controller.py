@@ -1,11 +1,16 @@
-"""翻譯管線控制器：本機 vLLM（OpenAI 相容 API）單步/整份翻譯與連線狀態檢查。"""
+"""翻譯與中文潤飾管線控制器：
+- 內建 PCB 鑽孔機與精密機械裝配雙語術語表（Glossary）
+- 注入整份 SOP 標題、機型、工具、規格與前後步驟脈絡
+- 支援語音草稿「AI 中文潤飾＋自動提煉警告/工具/規格」與「潤飾＋翻譯」一鍵流水線
+- 「全部翻譯」同步補齊空白的 SOP 英文主標題
+"""
 import json
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 
 import config
 from app.controllers.sop_controller import _db
@@ -14,10 +19,110 @@ from app.models import sop as sop_model
 
 bp = Blueprint("translate", __name__)
 
+# PCB 鑽孔機與台灣精密機械裝配常用詞庫（命中內文時自動注入 Prompt，確保前後步驟譯名一致）
+MECHANICAL_GLOSSARY = {
+    "主軸": "spindle",
+    "高速主軸": "high-speed spindle",
+    "夾頭": "collet",
+    "筒夾": "collet",
+    "軸承": "bearing",
+    "主軸軸承": "spindle bearing",
+    "軸承座": "bearing housing",
+    "線性滑軌": "linear guideway",
+    "線軌": "linear guideway",
+    "滑軌": "guideway",
+    "導軌": "guideway",
+    "滑塊": "runner block (carriage)",
+    "滾珠螺桿": "ball screw",
+    "螺帽座": "ball nut housing",
+    "聯軸器": "coupling",
+    "伺服馬達": "servo motor",
+    "花崗岩底座": "granite base",
+    "底座": "machine base",
+    "床台": "machine bed",
+    "立柱": "column",
+    "鞍座": "saddle",
+    "壓腳": "pressure foot",
+    "刀庫": "tool magazine",
+    "集塵罩": "dust hood",
+    "氣缸": "pneumatic cylinder",
+    "電磁閥": "solenoid valve",
+    "調壓閥": "air pressure regulator",
+    "光學尺": "linear encoder scale",
+    "感測器": "sensor",
+    "近接開關": "proximity sensor",
+    "扭力扳手": "torque wrench",
+    "內六角扳手": "hex key (Allen wrench)",
+    "內六角螺絲": "socket head cap screw",
+    "止付螺絲": "set screw",
+    "無頭螺絲": "set screw",
+    "皿頭螺絲": "countersunk screw",
+    "華司": "flat washer",
+    "平墊片": "flat washer",
+    "彈簧華司": "spring washer",
+    "彈墊": "spring washer",
+    "定位銷": "dowel pin",
+    "扣環": "retaining ring (circlip)",
+    "O型環": "O-ring",
+    "千分表": "dial indicator",
+    "量錶": "dial indicator",
+    "打錶": "measure with a dial indicator",
+    "打量錶": "measure with a dial indicator",
+    "厚薄規": "feeler gauge",
+    "塞尺": "feeler gauge",
+    "游標卡尺": "vernier caliper",
+    "分厘卡": "micrometer",
+    "牙規": "thread gauge",
+    "螺絲膠": "threadlocker",
+    "缺氧膠": "anaerobic threadlocker",
+    "厭氧膠": "anaerobic threadlocker",
+    "黃油": "lubricating grease",
+    "潤滑脂": "lubricating grease",
+    "去漬油": "degreaser solvent",
+    "無塵布": "lint-free wipe",
+    "油石": "oilstone",
+    "對角鎖附": "tighten in a diagonal (cross) pattern",
+    "對角鎖緊": "tighten in a diagonal (cross) pattern",
+    "交叉鎖緊": "tighten in a cross pattern",
+    "假固定": "snug / finger-tighten",
+    "預鎖": "pre-tighten",
+    "偏擺": "runout",
+    "偏擺量": "runout",
+    "背隙": "backlash",
+    "預壓": "preload",
+    "同軸度": "concentricity",
+    "同心度": "concentricity",
+    "垂直度": "perpendicularity",
+    "平行度": "parallelism",
+    "水平度": "levelness",
+    "公差": "tolerance",
+    "容差": "tolerance",
+    "扭力": "torque",
+    "孔徑": "hole diameter",
+    "轉速": "rotational speed (RPM)",
+}
+
 SYSTEM_PROMPT = (
-    "你是繁體中文→英文技術文件翻譯。將給定的裝配 SOP 步驟內容翻譯為英文。"
-    "保留零件料號、數值、單位、尺寸不翻譯。"
-    '輸出 JSON：{"title_en": "...", "content_en": "...", "warnings_en": "...", "check_labels_en": ["..."]}'
+    "你是精密機械與 PCB 鑽孔機裝配 SOP 的專業繁中→英文技術文件翻譯專家。\n"
+    "翻譯準則：\n"
+    "1. 先在內部消化並修正原文可能出現的現場口語、語音聽寫同音字或台式機械行話（例如：1條=0.01 mm、打錶=measure with a dial indicator、止付=set screw、華司=washer），再輸出專業、道地的國際工程英文。\n"
+    "2. 步驟標題（title_en）使用精練動詞原形開頭（例：Install Spindle Bearing）；步驟說明（content_en）使用國際技術文件標準祈使句（Simplified Technical English, Imperative Mood，如 Clean..., Align..., Tighten...），保留原有條列層次。\n"
+    "3. 嚴格保留所有零件料號、螺絲規格（如 M4、M6）、數值、公差與單位（如 N·m, mm, μm, RPM），不可遺漏或竄改數字。\n"
+    "4. 優先採用輸入 context.glossary_zh_to_en 提供的標準術語，並與 context.all_step_titles 保持整份 SOP 前後譯名一致。\n"
+    "5. 若輸入含有 sop_title_zh，請一併翻譯為簡潔英文標題填入 sop_title_en。\n"
+    "6. check_labels_en 陣列元素數量與順序必須與輸入 check_labels_zh 完全一致。\n"
+    '僅輸出合法 JSON 物件：{"title_en": "...", "content_en": "...", "warnings_en": "...", "check_labels_en": ["..."], "sop_title_en": "..."}'
+)
+
+POLISH_SYSTEM_PROMPT = (
+    "你是精密機械與 PCB 鑽孔機裝配 SOP 的資深製程工程師與技術文件編輯。\n"
+    "任務：將現場語音聽寫或口語記錄的繁體中文草稿，潤飾為專業、清晰、可直接發佈的繁體中文 SOP，並自動提煉遺漏欄位。\n"
+    "編輯準則：\n"
+    "1. 修正語音辨識常見同音錯字與口語贅詞（例：軸成→軸承、內六腳→內六角、字具→治具、止負→止付螺絲、篇擺→偏擺、線鬼→線性滑軌、螺絲交→螺絲膠、牛頓米→N·m；若出現台式公差『X條』可寫為『0.0X mm（X條）』）。\n"
+    "2. 標題（title_zh）精練為明確動作片語（例：『安裝主軸軸承並預鎖』）。\n"
+    "3. 說明（content_zh）若包含多個動作，整理為清晰的『1. 2. 3.』步驟條列祈使句；若原本僅單一簡短動作則維持簡潔單句。嚴禁憑空捏造原文未提及的數值、扭力或尺寸！\n"
+    "4. 欄位自動提煉：若說明中提到安全／品質禁忌（如禁止敲擊、注意排線方向、確認清潔），請提煉至 warnings_zh（同時若有既有 warnings_zh 則一併潤飾合併）；若提及使用工具（如 M4 內六角扳手、扭力扳手、千分表）請提煉至 tool；若提及明確規格／扭力／公差（如 12 N·m、偏擺 ≤ 0.01 mm）請提煉至 spec。\n"
+    '僅輸出合法 JSON 物件：{"title_zh": "...", "content_zh": "...", "warnings_zh": "...", "tool": "...", "spec": "..."}'
 )
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
@@ -51,6 +156,50 @@ def _extract_json_object(text: str):
             return json.loads(raw[start:last + 1])
         except ValueError:
             start += 1
+
+
+def _match_glossary(*texts: str) -> dict:
+    """掃描輸入文字中出現的機械專有名詞，回傳命中的中英對照子集。"""
+    joined = "\n".join(t for t in texts if t)
+    if not joined:
+        return {}
+    return {zh: en for zh, en in MECHANICAL_GLOSSARY.items() if zh in joined}
+
+
+def _build_sop_context(db_path: str, step: dict) -> tuple:
+    """查詢步驟所屬 SOP 與前後步驟脈絡，回傳 (sop_dict, context_dict)。"""
+    sop = sop_model.get_sop(db_path, step["sop_id"]) if step.get("sop_id") else None
+    detail = sop_model.get_sop_detail(db_path, step["sop_id"]) if sop else None
+    all_titles = []
+    if detail and detail.get("steps"):
+        for s in detail["steps"]:
+            t_zh = (s.get("title_zh") or "").strip()
+            t_en = (s.get("title_en") or "").strip()
+            if t_zh:
+                all_titles.append(f"{s['seq']}. {t_zh}" + (f" ({t_en})" if t_en else ""))
+
+    check_texts = " ".join((ci.get("label_zh") or "") for ci in (step.get("check_items") or []))
+    matched_glossary = _match_glossary(
+        sop.get("title_zh") if sop else "",
+        step.get("title_zh") or "",
+        step.get("content_zh") or "",
+        step.get("warnings_zh") or "",
+        step.get("tool") or "",
+        step.get("spec") or "",
+        check_texts,
+    )
+
+    ctx = {
+        "sop_title_zh": (sop.get("title_zh") or "") if sop else "",
+        "sop_title_en": (sop.get("title_en") or "") if sop else "",
+        "machine_model": (sop.get("machine_model") or "") if sop else "",
+        "step_seq": step.get("seq"),
+        "tool": step.get("tool") or "",
+        "spec": step.get("spec") or "",
+        "all_step_titles": all_titles,
+        "glossary_zh_to_en": matched_glossary,
+    }
+    return sop, ctx
 
 
 def call_llm(payload: dict, timeout: float = None) -> str:
@@ -100,21 +249,29 @@ def probe_llm_models(timeout: float = 3.0) -> dict:
 
 
 def translate_step_record(db_path: str, step: dict) -> dict:
-    """翻譯單一步驟並寫回 DB，回傳更新後的步驟字典。失敗時拋出例外且不改寫 DB。"""
+    """翻譯單一步驟並寫回 DB（若 SOP 英文主標題為空且模型有回傳 sop_title_en 亦同步補齊）。"""
     title_zh = step.get("title_zh") or ""
     content_zh = step.get("content_zh") or ""
     warnings_zh = (step.get("warnings_zh") or "").strip()
     check_items = step.get("check_items") or []
+
+    sop, ctx = _build_sop_context(db_path, step)
+    need_sop_title = bool(sop and (sop.get("title_zh") or "").strip() and not (sop.get("title_en") or "").strip())
 
     user_obj = {
         "title_zh": title_zh,
         "content_zh": content_zh,
         "warnings_zh": warnings_zh,
         "check_labels_zh": [ci["label_zh"] for ci in check_items],
+        "context": ctx,
     }
+    if need_sop_title:
+        user_obj["sop_title_zh"] = sop["title_zh"]
+
     payload = {
         "model": config.TRANSLATION_MODEL,
-        "reasoning_effort": "low",
+        "temperature": 0.1,
+        "reasoning_effort": getattr(config, "TRANSLATION_REASONING_EFFORT", "low"),
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": json.dumps(user_obj, ensure_ascii=False)},
@@ -161,7 +318,122 @@ def translate_step_record(db_path: str, step: dict) -> dict:
     sop_model.apply_step_translation(
         db_path, step["id"], title_en.strip(), content_en, warnings_en, check_updates
     )
+
+    if need_sop_title:
+        sop_title_en = parsed.get("sop_title_en")
+        if isinstance(sop_title_en, str) and sop_title_en.strip():
+            sop_model.update_sop(db_path, sop["id"], {"title_en": sop_title_en.strip()})
+
     return sop_model.get_step(db_path, step["id"])
+
+
+def polish_step_record(
+    db_path: str, step: dict, overrides: dict = None, also_translate: bool = False
+) -> dict:
+    """以 AI 潤飾步驟中文（修正語音同音字、條列化、自動提煉空白的警告/工具/規格），可選同步翻譯。"""
+    ov = overrides or {}
+    title_zh = str(ov.get("title_zh", step.get("title_zh") or "")).strip()
+    if not title_zh:
+        raise ValueError("步驟標題不可為空")
+    content_zh = str(ov.get("content_zh", step.get("content_zh") or ""))
+    cur_warnings = str(ov.get("warnings_zh", step.get("warnings_zh") or "")).strip()
+    cur_tool = str(ov.get("tool", step.get("tool") or "")).strip()
+    cur_spec = str(ov.get("spec", step.get("spec") or "")).strip()
+
+    sop = sop_model.get_sop(db_path, step["sop_id"]) if step.get("sop_id") else None
+    user_obj = {
+        "sop_title_zh": (sop.get("title_zh") or "") if sop else "",
+        "machine_model": (sop.get("machine_model") or "") if sop else "",
+        "step_seq": step.get("seq"),
+        "title_zh": title_zh,
+        "content_zh": content_zh,
+        "warnings_zh": cur_warnings,
+        "tool": cur_tool,
+        "spec": cur_spec,
+    }
+
+    payload = {
+        "model": config.TRANSLATION_MODEL,
+        "temperature": 0.1,
+        "reasoning_effort": getattr(config, "TRANSLATION_REASONING_EFFORT", "low"),
+        "messages": [
+            {"role": "system", "content": POLISH_SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps(user_obj, ensure_ascii=False)},
+        ],
+    }
+
+    raw_text = call_llm(payload, timeout=config.TRANSLATION_TIMEOUT)
+    parsed = _extract_json_object(raw_text)
+    if not isinstance(parsed, dict):
+        raise ValueError("潤飾輸出非 JSON 物件")
+
+    new_title = str(parsed.get("title_zh") or "").strip() or title_zh
+    new_content = (
+        str(parsed.get("content_zh")).strip()
+        if isinstance(parsed.get("content_zh"), str) and parsed.get("content_zh").strip()
+        else content_zh
+    )
+    cand_warn = str(parsed.get("warnings_zh") or "").strip()
+    cand_tool = str(parsed.get("tool") or "").strip()
+    cand_spec = str(parsed.get("spec") or "").strip()
+
+    fields = {
+        "title_zh": new_title,
+        "content_zh": new_content,
+    }
+    auto_filled = []
+
+    if cur_warnings:
+        fields["warnings_zh"] = cand_warn or cur_warnings
+    elif cand_warn:
+        fields["warnings_zh"] = cand_warn
+        auto_filled.append("warnings_zh")
+
+    if cur_tool:
+        fields["tool"] = cur_tool
+    elif cand_tool:
+        fields["tool"] = cand_tool
+        auto_filled.append("tool")
+
+    if cur_spec:
+        fields["spec"] = cur_spec
+    elif cand_spec:
+        fields["spec"] = cand_spec
+        auto_filled.append("spec")
+
+    sop_model.update_step(db_path, step["id"], fields=fields)
+    updated_step = sop_model.get_step(db_path, step["id"])
+
+    translation_error = None
+    if also_translate:
+        try:
+            updated_step = translate_step_record(db_path, updated_step)
+        except Exception as e:
+            translation_error = str(e)
+
+    result = dict(updated_step)
+    result["auto_filled"] = auto_filled
+    if translation_error:
+        result["translation_error"] = translation_error
+    return result
+
+
+@bp.post("/api/steps/<int:step_id>/polish")
+@admin_required
+def polish_step(step_id):
+    """AI 中文潤飾（並可選 also_translate=true 一鍵完成潤飾＋工程英文翻譯）。"""
+    step = sop_model.get_step(_db(), step_id)
+    if not step:
+        return jsonify(error="步驟不存在"), 404
+    data = request.get_json(silent=True) or {}
+    also_translate = bool(data.get("also_translate"))
+    try:
+        res = polish_step_record(_db(), step, overrides=data, also_translate=also_translate)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    except Exception as e:
+        return jsonify(error=f"潤飾失敗：{e}", status="pending"), 503
+    return jsonify(res)
 
 
 @bp.post("/api/steps/<int:step_id>/translate")
@@ -181,7 +453,7 @@ def translate_step(step_id):
 @bp.post("/api/sops/<int:sop_id>/translate-all")
 @admin_required
 def translate_all(sop_id):
-    """順序翻譯草稿的所有步驟（一律回 200 統計結果）。"""
+    """順序翻譯草稿的所有步驟（若 SOP 主檔 title_en 空白亦隨首步自動補齊；回 200 統計結果）。"""
     detail = sop_model.get_sop_detail(_db(), sop_id)
     if not detail:
         return jsonify(error="SOP 不存在"), 404
@@ -196,7 +468,13 @@ def translate_all(sop_id):
         except Exception as e:
             failed += 1
             errors.append({"step_id": st["id"], "error": str(e)})
-    return jsonify(translated=translated, failed=failed, errors=errors)
+    latest_sop = sop_model.get_sop(_db(), sop_id)
+    return jsonify(
+        translated=translated,
+        failed=failed,
+        errors=errors,
+        sop_title_en=latest_sop.get("title_en") if latest_sop else None,
+    )
 
 
 @bp.get("/api/translate/status")

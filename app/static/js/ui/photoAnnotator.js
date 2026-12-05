@@ -463,14 +463,14 @@ export async function openPhotoAnnotator({ src, initialAnnotation = null, onSave
   backdrop.innerHTML = `
     <div class="ann-dialog" role="dialog" aria-modal="true" aria-labelledby="ann-dialog-title">
       <div class="ann-head">
-        <h3 id="ann-dialog-title" class="ann-title">${icon("edit", 17)}<span>${escapeHtml(t("annModalTitle"))}</span></h3>
+        <h3 id="ann-dialog-title" class="ann-title">${icon("edit", 17)}<span class="ann-title-text">${escapeHtml(t("annModalTitle"))}</span></h3>
         <div class="ann-head-actions">
-          <button type="button" id="ann-edit-text-btn" class="ann-act-btn hidden" title="${escapeHtml(t("annEditTextBtn"))}">${icon("type", 15)}<span>${escapeHtml(t("annEditTextBtn"))}</span></button>
-          <button type="button" id="ann-del-sel-btn" class="ann-act-btn ann-del-sel-btn" title="${escapeHtml(t("annDeleteSelected"))}" disabled>${icon("trash", 15)}<span>${escapeHtml(t("annDeleteSelected"))}</span></button>
-          <button type="button" id="ann-rotate-btn" class="ann-act-btn" title="${escapeHtml(t("annRotate90"))}">${icon("rotateCw", 16)}<span>${escapeHtml(t("annRotate90"))}</span></button>
-          <button type="button" id="ann-undo-btn" class="ann-act-btn" title="${escapeHtml(t("annUndo"))}" disabled>${icon("undo", 16)}<span>${escapeHtml(t("annUndo"))}</span></button>
-          <button type="button" id="ann-redo-btn" class="ann-act-btn" title="${escapeHtml(t("annRedo"))}" disabled>${icon("redo", 16)}<span>${escapeHtml(t("annRedo"))}</span></button>
-          <button type="button" id="ann-clear-btn" class="ann-act-btn" title="${escapeHtml(t("annClear"))}" disabled>${icon("x", 15)}<span>${escapeHtml(t("annClear"))}</span></button>
+          <button type="button" id="ann-edit-text-btn" class="ann-act-btn hidden" title="${escapeHtml(t("annEditTextBtn"))}" aria-label="${escapeHtml(t("annEditTextBtn"))}">${icon("type", 16)}<span class="ann-act-label">${escapeHtml(t("annEditTextBtn"))}</span></button>
+          <button type="button" id="ann-del-sel-btn" class="ann-act-btn ann-del-sel-btn" title="${escapeHtml(t("annDeleteSelected"))}" aria-label="${escapeHtml(t("annDeleteSelected"))}" disabled>${icon("trash", 16)}<span class="ann-act-label ann-lbl-full">${escapeHtml(t("annDeleteSelected"))}</span><span class="ann-act-label ann-lbl-short">${escapeHtml(t("annDeleteSelectedShort"))}</span></button>
+          <button type="button" id="ann-rotate-btn" class="ann-act-btn" title="${escapeHtml(t("annRotate90"))}" aria-label="${escapeHtml(t("annRotate90"))}">${icon("rotateCw", 16)}<span class="ann-act-label ann-lbl-full">${escapeHtml(t("annRotate90"))}</span><span class="ann-act-label ann-lbl-short">${escapeHtml(t("annRotateShort"))}</span></button>
+          <button type="button" id="ann-undo-btn" class="ann-act-btn" title="${escapeHtml(t("annUndo"))}" aria-label="${escapeHtml(t("annUndo"))}" disabled>${icon("undo", 16)}<span class="ann-act-label">${escapeHtml(t("annUndo"))}</span></button>
+          <button type="button" id="ann-redo-btn" class="ann-act-btn" title="${escapeHtml(t("annRedo"))}" aria-label="${escapeHtml(t("annRedo"))}" disabled>${icon("redo", 16)}<span class="ann-act-label">${escapeHtml(t("annRedo"))}</span></button>
+          <button type="button" id="ann-clear-btn" class="ann-act-btn" title="${escapeHtml(t("annClear"))}" aria-label="${escapeHtml(t("annClear"))}" disabled>${icon("eraser", 16)}<span class="ann-act-label ann-lbl-full">${escapeHtml(t("annClear"))}</span><span class="ann-act-label ann-lbl-short">${escapeHtml(t("annClearShort"))}</span></button>
           <button type="button" id="ann-close-btn" class="ann-close-btn" aria-label="${escapeHtml(t("closeBtnLabel"))}" title="${escapeHtml(t("closeBtnLabel"))}">${icon("x", 18)}</button>
         </div>
       </div>

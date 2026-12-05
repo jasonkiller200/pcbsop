@@ -1,4 +1,4 @@
-/** M4 PWA 模組（比照 moto）：Service Worker 註冊、安裝 App 按鈕、離線狀態 badge、重連自動同步 outbox。 */
+/** M4 PWA 模組（比照 moto）：Service Worker 註冊與新版本自動切換、安裝 App 按鈕、離線狀態 badge、重連自動同步 outbox。 */
 import { state } from "./state.js";
 import { t } from "./ui/i18n.js";
 
@@ -21,9 +21,27 @@ function shouldRegisterSw() {
 
 function registerServiceWorker() {
   if (!shouldRegisterSw()) return;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let refreshing = false;
+
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || refreshing) return;
+    // 若使用者沒有開啟標註器或確認彈窗，於新 SW 接管時自動重新載入最新介面
+    if (document.querySelector(".ann-backdrop, .modal-backdrop")) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
   const register = () => {
     navigator.serviceWorker
       .register("/sw.js", { scope: "/" })
+      .then((reg) => {
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") {
+            reg.update().catch(() => {});
+          }
+        });
+      })
       .catch((err) => {
         console.warn("[PWA] Service Worker 註冊失敗：", err);
       });
