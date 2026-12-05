@@ -40,6 +40,7 @@ export const I18N = {
     outboxPending: "{count} 筆待上傳（離線存於本機，重連自動同步）",
     outboxSyncNow: "立即同步",
     syncDoneToast: "離線佇列已同步完成",
+    syncAuthExpiredToast: "登入狀態已逾期，請重新登入後再同步離線資料",
 
     // SOP 清單（模式 A/B 入口）
     sopListTitle: "SOP 清單",
@@ -600,6 +601,7 @@ export const I18N = {
     outboxPending: "{count} item(s) queued offline (auto-syncs on reconnect)",
     outboxSyncNow: "Sync Now",
     syncDoneToast: "Offline queue synced",
+    syncAuthExpiredToast: "Session expired; please sign in again to sync offline items",
 
     // SOP List
     sopListTitle: "SOP List",

@@ -1,10 +1,14 @@
-/** M4 PWA 模組（比照 moto）：Service Worker 註冊與新版本自動切換、安裝 App 按鈕、離線狀態 badge、重連自動同步 outbox。 */
+/** M4 PWA 模組（比照 moto）：Service Worker 註冊與新版本自動切換、安裝 App 按鈕、離線狀態 badge、重連／前景自動同步 outbox。 */
 import { state } from "./state.js";
+import { outboxGetAll } from "./offlineStore.js";
 import { t } from "./ui/i18n.js";
 
 let pwaInitialized = false;
 let onReconnectHandler = null;
 let deferredInstallPrompt = null;
+let probeInFlight = false;
+const HEALTH_PROBE_INTERVAL_MS = 30000;
+const HEALTH_PROBE_TIMEOUT_MS = 3000;
 
 function shouldRegisterSw() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
@@ -100,6 +104,37 @@ export function updateOfflineBadge() {
   badge.classList.toggle("hidden", online);
 }
 
+export async function probeServerAndSync() {
+  if (probeInFlight || !onReconnectHandler) return;
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  if (!state.me) return;
+  let pending = [];
+  try {
+    pending = await outboxGetAll();
+  } catch {
+    return;
+  }
+  if (!pending.length) return;
+
+  probeInFlight = true;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), HEALTH_PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetch("/api/health", {
+      cache: "no-store",
+      signal: ctrl.signal,
+    });
+    if (res.ok) {
+      await onReconnectHandler();
+    }
+  } catch {
+    // 伺服器尚未上線，待下次切回前景或輪詢重試
+  } finally {
+    clearTimeout(timer);
+    probeInFlight = false;
+  }
+}
+
 export function initPwa({ onReconnect } = {}) {
   onReconnectHandler = onReconnect || onReconnectHandler;
   if (pwaInitialized) {
@@ -114,18 +149,29 @@ export function initPwa({ onReconnect } = {}) {
 
   window.addEventListener("online", async () => {
     updateOfflineBadge();
-    if (onReconnectHandler) {
-      try {
-        await onReconnectHandler();
-      } catch {
-        // 同步錯誤由呼叫端處理
-      }
-    }
+    await probeServerAndSync();
   });
 
   window.addEventListener("offline", () => {
     updateOfflineBadge();
   });
+
+  // 手機切回前景（含 iOS/Android 主畫面 PWA 重啟）時，自動偵測伺服器上線並同步 outbox
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      probeServerAndSync();
+    }
+  });
+  window.addEventListener("focus", () => {
+    probeServerAndSync();
+  });
+
+  // 頁面停留於前景且 outbox 有待傳資料時，定時探測 /api/health（outbox 空時零網路請求）
+  window.setInterval(() => {
+    if (document.visibilityState === "visible") {
+      probeServerAndSync();
+    }
+  }, HEALTH_PROBE_INTERVAL_MS);
 
   window.addEventListener("langchange", () => {
     updateOfflineBadge();

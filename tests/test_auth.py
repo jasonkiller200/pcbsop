@@ -25,6 +25,8 @@ def _login(client, password="testpass123"):
 def test_login_success(client):
     r = _login(client)
     assert r.status_code == 200
+    set_cookie = r.headers.get("Set-Cookie", "")
+    assert "Expires=" in set_cookie or "Max-Age=" in set_cookie
     data = r.get_json()
     assert data["username"] == "ralf"
     assert data["role"] == "admin"

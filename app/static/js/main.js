@@ -2,7 +2,7 @@
 import { api } from "./api.js";
 import { state } from "./state.js";
 import { hydrateIcons, icon } from "./icons.js";
-import { clearApiCache, initPwa } from "./pwa.js";
+import { clearApiCache, initPwa, probeServerAndSync } from "./pwa.js";
 import { initTheme } from "./ui/theme.js";
 import { loadSops } from "./ui/sopList.js";
 import {
@@ -318,6 +318,7 @@ async function showApp(me) {
   initLang(me.preferred_lang || "zh", me.id);
   initOutbox();
   setOnOutboxSynced(() => refreshChecklistView());
+  probeServerAndSync();
   renderLicenseBanner();
 
   if (me.role === "operator") {

@@ -99,6 +99,7 @@ def login():
         )
 
     session.clear()
+    session.permanent = True
     session["user_id"] = row["id"]
     return jsonify(**_public(row))
 

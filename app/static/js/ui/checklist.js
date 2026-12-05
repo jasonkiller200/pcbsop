@@ -2,7 +2,7 @@
 import { api } from "../api.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
-import { outboxAdd, uuid } from "../offlineStore.js";
+import { isServerUnreachableError, outboxAdd, uuid } from "../offlineStore.js";
 import { escapeHtml } from "./sopList.js";
 import { openLightbox, refreshOutboxBar, showToast } from "./fieldCapture.js";
 import { openAiDrawer } from "./aiAssistant.js";
@@ -912,7 +912,9 @@ function renderExecView() {
               const errData = await res.json();
               if (errData && errData.error) msg = errData.error;
             } catch { /* 非 JSON */ }
-            throw new Error(msg);
+            const err = new Error(msg);
+            err.status = res.status;
+            throw err;
           }
           await res.json();
           stepDrafts.delete(`${activeWo.id}:${step.step_id}`);
@@ -921,8 +923,8 @@ function renderExecView() {
           activeStepIdx = findNextStepIndex(activeWo.steps || []);
           renderExecView();
         } catch (err) {
-          // 網路中斷（fetch TypeError）→ 寫入離線 outbox
-          if (err instanceof TypeError || !navigator.onLine) {
+          // 網路中斷或伺服器未啟動（TypeError / 502 / 503 / 504）→ 寫入離線 outbox
+          if (isServerUnreachableError(err)) {
             await queueOffline();
           } else {
             showToast(t("submitFailed", { msg: err.message }), true);

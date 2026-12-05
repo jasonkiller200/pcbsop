@@ -2,7 +2,13 @@
 import { api } from "../api.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
-import { outboxAdd, outboxGetAll, syncOutbox, uuid } from "../offlineStore.js";
+import {
+  isServerUnreachableError,
+  outboxAdd,
+  outboxGetAll,
+  syncOutbox,
+  uuid,
+} from "../offlineStore.js";
 import { createDictation } from "../voice.js";
 import { deleteSopWithConfirm, escapeHtml } from "./sopList.js";
 import { isStepEditorDirty, renderStepEditor, resetStepEditorDirty } from "./stepEditor.js";
@@ -929,7 +935,9 @@ async function postStep(fd) {
   if (!res.ok) {
     let msg = "HTTP " + res.status;
     try { msg = (await res.json()).error || msg; } catch { /* 忽略 */ }
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
   }
   return res.json();
 }
@@ -944,6 +952,22 @@ $("capture-form").addEventListener("submit", async (e) => {
 
   const client_uuid = uuid();
   let createdStep = null;
+
+  const queueCaptureOffline = async () => {
+    await outboxAdd({
+      id: client_uuid,
+      sopId: currentSop.id,
+      title,
+      content,
+      photos: currentPhotos.map((entry) => entry.file),
+      photo: currentPhotos[0] ? currentPhotos[0].file : null,
+      photoName: "step.jpg",
+      createdAt: new Date().toISOString(),
+    });
+    refreshOutboxBar();
+    showToast(t("captureOfflineQueuedToast"));
+  };
+
   try {
     if (navigator.onLine) {
       const fd = new FormData();
@@ -959,20 +983,18 @@ $("capture-form").addEventListener("submit", async (e) => {
         }
       });
       fd.append("client_uuid", client_uuid);
-      createdStep = await postStep(fd);
+      try {
+        createdStep = await postStep(fd);
+      } catch (err) {
+        // 手機有網路但伺服器未啟動（TypeError / 502 / 503 / 504）→ 自動轉存離線佇列
+        if (isServerUnreachableError(err)) {
+          await queueCaptureOffline();
+        } else {
+          throw err;
+        }
+      }
     } else {
-      await outboxAdd({
-        id: client_uuid,
-        sopId: currentSop.id,
-        title,
-        content,
-        photos: currentPhotos.map((entry) => entry.file),
-        photo: currentPhotos[0] ? currentPhotos[0].file : null,
-        photoName: "step.jpg",
-        createdAt: new Date().toISOString(),
-      });
-      refreshOutboxBar();
-      showToast(t("captureOfflineQueuedToast"));
+      await queueCaptureOffline();
     }
   } catch (err) {
     showToast(t("addStepFailedToast", { msg: err.message }), true);
@@ -986,7 +1008,7 @@ $("capture-form").addEventListener("submit", async (e) => {
   if (createdStep && createdStep.id) {
     state.selectedStepId = createdStep.id;
   }
-  await openSop(currentSop.id);
+  await openSop(currentSop.id).catch(() => {});
 });
 
 // outbox
@@ -1006,14 +1028,20 @@ export function setOnOutboxSynced(fn) {
 
 export async function runOutboxSync() {
   const before = (await outboxGetAll().catch(() => [])).length;
-  await syncOutbox();
+  const result = (await syncOutbox()) || {};
   refreshOutboxBar();
   const after = (await outboxGetAll().catch(() => [])).length;
   if (before > 0 && after < before) {
     showToast(t("syncDoneToast"));
+  } else if (result.failedStatus === 401) {
+    showToast(t("syncAuthExpiredToast"), true);
   }
-  if (currentSop) await openSop(currentSop.id).catch(() => {});
-  if (onOutboxSynced) await onOutboxSynced();
+  if (currentSop && before > 0 && after < before) {
+    await openSop(currentSop.id).catch(() => {});
+  }
+  if (onOutboxSynced && before > 0 && after < before) {
+    await onOutboxSynced();
+  }
 }
 
 export function initOutbox() {

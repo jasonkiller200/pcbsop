@@ -116,6 +116,12 @@ async function networkFirstData(req) {
     const res = await fetchWithTimeout(req, NETWORK_TIMEOUT_MS);
     if (res.ok) {
       await cache.put(req, res.clone());
+      return res;
+    }
+    // 反向代理（如 Tailscale Serve）在後端未啟動時會回 502/503/504，回退快取
+    if (res.status >= 502 && res.status <= 504) {
+      const hit = await cache.match(req);
+      if (hit) return hit;
     }
     return res;
   } catch {

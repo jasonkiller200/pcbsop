@@ -3,6 +3,16 @@
  */
 const DB_NAME = "pcbsop_outbox";
 const STORE = "items";
+let syncInFlight = false;
+
+/** 判斷錯誤是否屬於「網路中斷或伺服器未啟動（含反向代理 502/503/504）」 */
+export function isServerUnreachableError(err) {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return true;
+  if (!err) return false;
+  if (err instanceof TypeError || err.name === "AbortError") return true;
+  if (err.status === 502 || err.status === 503 || err.status === 504) return true;
+  return false;
+}
 
 export function uuid() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -55,35 +65,51 @@ export async function outboxRemove(id) {
  * 任一項失敗即停止（稍後重試；重傳不會重複寫入）。
  */
 export async function syncOutbox() {
-  if (!navigator.onLine) return;
-  const items = (await outboxGetAll()).sort((a, b) =>
-    String(a.createdAt).localeCompare(String(b.createdAt)));
-  for (const item of items) {
-    let res;
-    if (item.kind === "workorder_check") {
-      res = await fetch(
-        `/api/work-orders/${item.workOrderId}/steps/${item.stepId}/check`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(item.payload),
+  if (!navigator.onLine || syncInFlight) return { synced: 0, failedStatus: null };
+  syncInFlight = true;
+  let synced = 0;
+  let failedStatus = null;
+  try {
+    const items = (await outboxGetAll()).sort((a, b) =>
+      String(a.createdAt).localeCompare(String(b.createdAt)));
+    for (const item of items) {
+      let res;
+      try {
+        if (item.kind === "workorder_check") {
+          res = await fetch(
+            `/api/work-orders/${item.workOrderId}/steps/${item.stepId}/check`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(item.payload),
+            }
+          );
+        } else {
+          const fd = new FormData();
+          fd.append("title", item.title);
+          fd.append("content", item.content || "");
+          if (Array.isArray(item.photos) && item.photos.length) {
+            item.photos.forEach((blob, idx) => {
+              if (blob) fd.append("photo", blob, `step_${idx + 1}.jpg`);
+            });
+          } else if (item.photo) {
+            fd.append("photo", item.photo, item.photoName || "step.jpg");
+          }
+          fd.append("client_uuid", item.id);
+          res = await fetch(`/api/sops/${item.sopId}/steps`, { method: "POST", body: fd });
         }
-      );
-    } else {
-      const fd = new FormData();
-      fd.append("title", item.title);
-      fd.append("content", item.content || "");
-      if (Array.isArray(item.photos) && item.photos.length) {
-        item.photos.forEach((blob, idx) => {
-          if (blob) fd.append("photo", blob, `step_${idx + 1}.jpg`);
-        });
-      } else if (item.photo) {
-        fd.append("photo", item.photo, item.photoName || "step.jpg");
+      } catch {
+        break;
       }
-      fd.append("client_uuid", item.id);
-      res = await fetch(`/api/sops/${item.sopId}/steps`, { method: "POST", body: fd });
+      if (!res.ok) {
+        failedStatus = res.status;
+        break;
+      }
+      await outboxRemove(item.id);
+      synced++;
     }
-    if (!res.ok) break;
-    await outboxRemove(item.id);
+  } finally {
+    syncInFlight = false;
   }
+  return { synced, failedStatus };
 }

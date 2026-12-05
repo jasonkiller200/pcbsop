@@ -1,4 +1,5 @@
 """Flask Application Factory。"""
+from datetime import timedelta
 import os
 from flask import Flask
 
@@ -34,6 +35,10 @@ def _load_or_create_secret_key() -> str:
 def create_app() -> Flask:
     app = Flask(__name__)
     app.secret_key = _load_or_create_secret_key()
+    # 長效 Session Cookie（30 天），避免 Android/iOS PWA 關閉重開後登入態遺失導致離線同步 401
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
     os.makedirs(config.MEDIA_DIR, exist_ok=True)
     os.makedirs(config.BACKUP_DIR, exist_ok=True)
