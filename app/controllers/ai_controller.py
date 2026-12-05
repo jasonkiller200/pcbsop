@@ -1,7 +1,7 @@
-"""AI 裝配助手控制器：改用本機 vLLM（OpenAI 相容 API），機密資料不出外網。
+"""AI 裝配助手控制器：使用本機 vLLM（OpenAI 相容 API），機密資料不出外網。
 
 對話串按 SOP + 使用者分組（ai_sessions / ai_messages），
-operator 與 admin 皆可在工位或編輯時向本機 vLLM 詢問該 SOP 內容。
+並整合多人 SOP 授權檢查與付費授權 AI 權限（ai_enabled / expires_at）。
 """
 import json
 import urllib.error
@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, g, jsonify, request
 
 import config
-from app.decorators import login_required
+from app.decorators import check_ai_quota, login_required
 from app.models import sop as sop_model
 from app.models.database import get_db
 
@@ -125,7 +125,11 @@ def _call_vllm(messages: list) -> str:
 @bp.post("/api/ai/sessions")
 @login_required
 def get_or_create_session():
-    """取得該用戶該 SOP 既有對話串，無則建立新 session（engine='vllm'）。"""
+    """取得該用戶該 SOP 既有對話串，無則建立新 session（檢查 AI 授權與 SOP 可見權限）。"""
+    ok_ai, err_ai = check_ai_quota(g.user)
+    if not ok_ai:
+        return jsonify(error=err_ai, code="ai_disabled"), 403
+
     data = request.get_json(silent=True) or {}
     sop_id = data.get("sop_id")
     if isinstance(sop_id, bool) or not isinstance(sop_id, int):
@@ -137,7 +141,12 @@ def get_or_create_session():
     sop = sop_model.get_sop(_db(), sop_id)
     if not sop:
         return jsonify(error="SOP 不存在"), 404
-    if g.user["role"] != "admin" and int(sop.get("current_revision") or 0) <= 0:
+    access = sop_model.get_user_sop_access(_db(), sop_id, g.user)
+    if not sop_model.can_execute_access(access):
+        if int(sop.get("current_revision") or 0) <= 0 and g.user["role"] == "operator":
+            return jsonify(error="SOP 尚未發佈"), 404
+        return jsonify(error="無權限存取此 SOP"), 403
+    if not sop_model.can_edit_access(access) and int(sop.get("current_revision") or 0) <= 0:
         return jsonify(error="SOP 尚未發佈"), 404
 
     with get_db(_db()) as conn:
@@ -190,6 +199,10 @@ def list_messages(session_id):
 @login_required
 def send_message(session_id):
     """傳送問題至本機 vLLM，成功後寫入 user + assistant 訊息；vLLM 不可達回 503 且不存訊息。"""
+    ok_ai, err_ai = check_ai_quota(g.user)
+    if not ok_ai:
+        return jsonify(error=err_ai, code="ai_disabled"), 403
+
     with get_db(_db()) as conn:
         sess = conn.execute(
             "SELECT id, sop_id, user_id, engine, model, created_at "
@@ -206,16 +219,19 @@ def send_message(session_id):
             (session_id, MAX_HISTORY_MESSAGES),
         ).fetchall()
 
+    access = sop_model.get_user_sop_access(_db(), sess["sop_id"], g.user)
+    if not sop_model.can_execute_access(access):
+        return jsonify(error="無權限存取此 SOP"), 403
+
     data = request.get_json(silent=True) or {}
     content = str(data.get("content", "")).strip()
     if not content:
         return jsonify(error="請輸入問題內容"), 400
 
-    # 優先取已發佈修訂的完整步驟；admin 若在發佈前於編輯模式發問則退回草稿步驟
     pub = sop_model.get_published_sop(_db(), sess["sop_id"])
     if pub:
         system_prompt = build_sop_system_prompt(pub["sop"], pub["steps"], pub["revision"])
-    elif g.user["role"] == "admin":
+    elif sop_model.can_edit_access(access):
         draft = sop_model.get_sop_detail(_db(), sess["sop_id"])
         if not draft:
             return jsonify(error="SOP 不存在"), 404

@@ -1,8 +1,9 @@
-"""翻譯與中文潤飾管線控制器：
+"""翻譯、中文潤飾與 Git 風格 AI 修訂說明控制器：
 - 內建 PCB 鑽孔機與精密機械裝配雙語術語表（Glossary）
 - 注入整份 SOP 標題、機型、工具、規格與前後步驟脈絡
 - 支援語音草稿「AI 中文潤飾＋自動提煉警告/工具/規格」與「潤飾＋翻譯」一鍵流水線
 - 「全部翻譯」同步補齊空白的 SOP 英文主標題
+- 「AI 產生修訂說明」依結構化版本 Diff 自動撰寫精簡發佈摘要（類似 Git Commit Message）
 """
 import json
 import re
@@ -10,11 +11,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 import config
 from app.controllers.sop_controller import _db
-from app.decorators import admin_required
+from app.decorators import check_ai_quota, check_write_quota, login_required
 from app.models import sop as sop_model
 
 bp = Blueprint("translate", __name__)
@@ -123,6 +124,16 @@ POLISH_SYSTEM_PROMPT = (
     "3. 說明（content_zh）若包含多個動作，整理為清晰的『1. 2. 3.』步驟條列祈使句；若原本僅單一簡短動作則維持簡潔單句。嚴禁憑空捏造原文未提及的數值、扭力或尺寸！\n"
     "4. 欄位自動提煉：若說明中提到安全／品質禁忌（如禁止敲擊、注意排線方向、確認清潔），請提煉至 warnings_zh（同時若有既有 warnings_zh 則一併潤飾合併）；若提及使用工具（如 M4 內六角扳手、扭力扳手、千分表）請提煉至 tool；若提及明確規格／扭力／公差（如 12 N·m、偏擺 ≤ 0.01 mm）請提煉至 spec。\n"
     '僅輸出合法 JSON 物件：{"title_zh": "...", "content_zh": "...", "warnings_zh": "...", "tool": "...", "spec": "..."}'
+)
+
+RELEASE_NOTE_SYSTEM_PROMPT = (
+    "你是精密機械裝配 SOP 的版本控制與變更管理（ECN / Git Release Note）工程助理。\n"
+    "請根據提供的 SOP 版本差異摘要（base → target），撰寫一段精簡、專業的繁體中文修訂發佈說明（類似 Git Commit 摘要）。\n"
+    "撰寫準則：\n"
+    "1. 長度控制在 1～2 句話（約 25～90 字），直接描述核心變更，不加多餘客套話或項目符號。\n"
+    "2. 若為初版（base_revision = 0），簡述本 SOP 建立涵蓋的裝配範圍與總步驟數。\n"
+    "3. 若有修改扭力、規格、公差、安全警告、自檢項目或新增/刪除步驟，務必精確點出步驟名稱與關鍵數值異動。\n"
+    '僅輸出合法 JSON 物件：{"note": "..."}'
 )
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
@@ -248,7 +259,44 @@ def probe_llm_models(timeout: float = 3.0) -> dict:
         }
 
 
-def translate_step_record(db_path: str, step: dict) -> dict:
+def _check_ai_edit_sop(sop_id: int):
+    if g.user["role"] == "operator":
+        return jsonify(error="需要管理員或編輯權限"), 403
+    ok_w, err_w = check_write_quota(g.user)
+    if not ok_w:
+        return jsonify(error=err_w, code="license_expired"), 403
+    ok_ai, err_ai = check_ai_quota(g.user)
+    if not ok_ai:
+        return jsonify(error=err_ai, code="ai_disabled"), 403
+    access = sop_model.get_user_sop_access(_db(), sop_id, g.user)
+    if access is None:
+        return jsonify(error="SOP 不存在"), 404
+    if not sop_model.can_edit_access(access):
+        return jsonify(error="無權限編輯此 SOP"), 403
+    return None
+
+
+def _check_ai_edit_step(step_id: int):
+    if g.user["role"] == "operator":
+        return None, (jsonify(error="需要管理員或編輯權限"), 403)
+    ok_w, err_w = check_write_quota(g.user)
+    if not ok_w:
+        return None, (jsonify(error=err_w, code="license_expired"), 403)
+    ok_ai, err_ai = check_ai_quota(g.user)
+    if not ok_ai:
+        return None, (jsonify(error=err_ai, code="ai_disabled"), 403)
+    step = sop_model.get_step(_db(), step_id)
+    if not step:
+        return None, (jsonify(error="步驟不存在"), 404)
+    access = sop_model.get_user_sop_access(_db(), step["sop_id"], g.user)
+    if access is None:
+        return None, (jsonify(error="步驟不存在"), 404)
+    if not sop_model.can_edit_access(access):
+        return None, (jsonify(error="無權限編輯此步驟"), 403)
+    return step, None
+
+
+def translate_step_record(db_path: str, step: dict, user_id: int = None) -> dict:
     """翻譯單一步驟並寫回 DB（若 SOP 英文主標題為空且模型有回傳 sop_title_en 亦同步補齊）。"""
     title_zh = step.get("title_zh") or ""
     content_zh = step.get("content_zh") or ""
@@ -294,7 +342,6 @@ def translate_step_record(db_path: str, step: dict) -> dict:
     else:
         content_en = parsed.get("content_en") if isinstance(parsed.get("content_en"), str) else None
 
-    # warnings_zh 為空時不更動 warnings_en
     if warnings_zh:
         warnings_en = parsed.get("warnings_en")
         if not isinstance(warnings_en, str):
@@ -302,7 +349,6 @@ def translate_step_record(db_path: str, step: dict) -> dict:
     else:
         warnings_en = None
 
-    # check_labels_en 長度必須與自檢項目一致，否則該步視為失敗
     labels_en = parsed.get("check_labels_en")
     if check_items:
         if not isinstance(labels_en, list) or len(labels_en) != len(check_items):
@@ -316,19 +362,19 @@ def translate_step_record(db_path: str, step: dict) -> dict:
         check_updates = []
 
     sop_model.apply_step_translation(
-        db_path, step["id"], title_en.strip(), content_en, warnings_en, check_updates
+        db_path, step["id"], title_en.strip(), content_en, warnings_en, check_updates, user_id=user_id
     )
 
     if need_sop_title:
         sop_title_en = parsed.get("sop_title_en")
         if isinstance(sop_title_en, str) and sop_title_en.strip():
-            sop_model.update_sop(db_path, sop["id"], {"title_en": sop_title_en.strip()})
+            sop_model.update_sop(db_path, sop["id"], {"title_en": sop_title_en.strip()}, user_id=user_id)
 
     return sop_model.get_step(db_path, step["id"])
 
 
 def polish_step_record(
-    db_path: str, step: dict, overrides: dict = None, also_translate: bool = False
+    db_path: str, step: dict, overrides: dict = None, also_translate: bool = False, user_id: int = None
 ) -> dict:
     """以 AI 潤飾步驟中文（修正語音同音字、條列化、自動提煉空白的警告/工具/規格），可選同步翻譯。"""
     ov = overrides or {}
@@ -401,13 +447,13 @@ def polish_step_record(
         fields["spec"] = cand_spec
         auto_filled.append("spec")
 
-    sop_model.update_step(db_path, step["id"], fields=fields)
+    sop_model.update_step(db_path, step["id"], fields=fields, user_id=user_id)
     updated_step = sop_model.get_step(db_path, step["id"])
 
     translation_error = None
     if also_translate:
         try:
-            updated_step = translate_step_record(db_path, updated_step)
+            updated_step = translate_step_record(db_path, updated_step, user_id=user_id)
         except Exception as e:
             translation_error = str(e)
 
@@ -419,16 +465,18 @@ def polish_step_record(
 
 
 @bp.post("/api/steps/<int:step_id>/polish")
-@admin_required
+@login_required
 def polish_step(step_id):
     """AI 中文潤飾（並可選 also_translate=true 一鍵完成潤飾＋工程英文翻譯）。"""
-    step = sop_model.get_step(_db(), step_id)
-    if not step:
-        return jsonify(error="步驟不存在"), 404
+    step, err = _check_ai_edit_step(step_id)
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
     also_translate = bool(data.get("also_translate"))
     try:
-        res = polish_step_record(_db(), step, overrides=data, also_translate=also_translate)
+        res = polish_step_record(
+            _db(), step, overrides=data, also_translate=also_translate, user_id=g.user["id"]
+        )
     except ValueError as e:
         return jsonify(error=str(e)), 400
     except Exception as e:
@@ -437,23 +485,26 @@ def polish_step(step_id):
 
 
 @bp.post("/api/steps/<int:step_id>/translate")
-@admin_required
+@login_required
 def translate_step(step_id):
     """翻譯單一步驟（失敗回 503，英文欄位保持原樣）。"""
-    step = sop_model.get_step(_db(), step_id)
-    if not step:
-        return jsonify(error="步驟不存在"), 404
+    step, err = _check_ai_edit_step(step_id)
+    if err:
+        return err
     try:
-        updated = translate_step_record(_db(), step)
+        updated = translate_step_record(_db(), step, user_id=g.user["id"])
     except Exception as e:
         return jsonify(error=f"翻譯失敗：{e}", status="pending"), 503
     return jsonify(updated)
 
 
 @bp.post("/api/sops/<int:sop_id>/translate-all")
-@admin_required
+@login_required
 def translate_all(sop_id):
     """順序翻譯草稿的所有步驟（若 SOP 主檔 title_en 空白亦隨首步自動補齊；回 200 統計結果）。"""
+    err = _check_ai_edit_sop(sop_id)
+    if err:
+        return err
     detail = sop_model.get_sop_detail(_db(), sop_id)
     if not detail:
         return jsonify(error="SOP 不存在"), 404
@@ -463,7 +514,7 @@ def translate_all(sop_id):
     errors = []
     for st in detail["steps"]:
         try:
-            translate_step_record(_db(), st)
+            translate_step_record(_db(), st, user_id=g.user["id"])
             translated += 1
         except Exception as e:
             failed += 1
@@ -477,8 +528,81 @@ def translate_all(sop_id):
     )
 
 
+@bp.post("/api/sops/<int:sop_id>/ai-release-note")
+@login_required
+def generate_ai_release_note(sop_id):
+    """依目前草稿與正式版之間的結構化 Diff，呼叫本機 vLLM 自動草擬修訂發佈說明。"""
+    err = _check_ai_edit_sop(sop_id)
+    if err:
+        return err
+
+    try:
+        diff = sop_model.compute_sop_diff(_db(), sop_id)
+    except LookupError as e:
+        return jsonify(error=str(e)), 404
+
+    base_rev = diff["base"]["revision"]
+    if base_rev > 0 and not diff["has_changes"]:
+        return jsonify(note="例行發佈確認（與上一版內容一致）", diff=diff)
+
+    sop_hdr = sop_model.get_sop(_db(), sop_id) or {}
+    compact_steps = []
+    for s in diff["steps"]:
+        if s["status"] == "unchanged":
+            continue
+        item = {
+            "status": s["status"],
+            "base_seq": s["base_seq"],
+            "target_seq": s["target_seq"],
+            "title_zh": s["title_zh"],
+            "reordered": s["reordered"],
+            "photo_changed": s["photo_changed"],
+            "check_items_changed": s["check_items_changed"],
+            "fields": [
+                {
+                    "field": fc["field"],
+                    "before": (fc["before"] or "")[:120],
+                    "after": (fc["after"] or "")[:120],
+                }
+                for fc in (s.get("field_changes") or [])
+            ],
+        }
+        compact_steps.append(item)
+
+    prompt_input = {
+        "sop_title_zh": sop_hdr.get("title_zh") or "",
+        "machine_model": sop_hdr.get("machine_model") or "",
+        "base_revision": base_rev,
+        "next_revision": base_rev + 1,
+        "summary": diff["summary"],
+        "changed_steps": compact_steps[:25],
+    }
+
+    payload = {
+        "model": config.TRANSLATION_MODEL,
+        "temperature": 0.2,
+        "reasoning_effort": getattr(config, "TRANSLATION_REASONING_EFFORT", "low"),
+        "messages": [
+            {"role": "system", "content": RELEASE_NOTE_SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps(prompt_input, ensure_ascii=False)},
+        ],
+    }
+    try:
+        raw_text = call_llm(payload, timeout=config.TRANSLATION_TIMEOUT)
+        parsed = _extract_json_object(raw_text)
+        note = str((parsed or {}).get("note") or "").strip()
+        if not note:
+            raise ValueError("AI 未回傳修訂說明")
+    except Exception as e:
+        return jsonify(error=f"AI 產生修訂說明失敗：{e}", diff=diff), 503
+
+    return jsonify(note=note, diff=diff)
+
+
 @bp.get("/api/translate/status")
-@admin_required
+@login_required
 def translate_status():
-    """檢查翻譯引擎連通性（3 秒 timeout）。"""
+    """檢查翻譯引擎連通性（3 秒 timeout；admin 與 author 可用）。"""
+    if g.user["role"] == "operator":
+        return jsonify(error="需要管理員或編輯權限"), 403
     return jsonify(probe_llm_models(timeout=3.0))

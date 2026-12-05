@@ -1,6 +1,7 @@
 /** M2 步驟編輯器（右側欄：中英雙 tab、工具/規格/時間、照片預覽、單步翻譯、自檢項目表）+ M4 i18n。 */
 import { api } from "../api.js";
 import { icon } from "../icons.js";
+import { state } from "../state.js";
 import { escapeHtml } from "./sopList.js";
 import { confirmModal } from "./modal.js";
 import { openPhotoAnnotator } from "./photoAnnotator.js";
@@ -270,12 +271,21 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     ? `<span id="ed-trans-badge" class="badge-ok">${escapeHtml(t("badgeTranslated"))}</span>`
     : `<span id="ed-trans-badge" class="badge-warn">${escapeHtml(t("badgeUntranslated"))}</span>`;
 
+  const auditText =
+    step.updated_by_name && step.updated_at
+      ? t("stepLastEditedBy", {
+          name: step.updated_by_name,
+          time: (step.updated_at || "").slice(0, 16).replace("T", " "),
+        })
+      : "";
+
   const rowsHtml = (step.check_items || []).map((ci) => buildCheckRowHtml(ci)).join("");
 
   pane.innerHTML = `
     <div class="editor-step-head">
       <h3><span class="step-seq">${step.seq}</span> ${escapeHtml(t("editorStepHeading"))}</h3>
       <div class="editor-head-meta">
+        <span id="ed-audit-meta" class="step-audit-meta ${auditText ? "" : "hidden"}">${escapeHtml(auditText)}</span>
         <span id="ed-unsaved-badge" class="badge-warn hidden"></span>
         ${statusBadge}
       </div>
@@ -433,13 +443,29 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
   const directTransBtn = pane.querySelector("#ed-translate-direct-btn");
   const transStatus = pane.querySelector("#ed-translate-status");
   const transBadge = pane.querySelector("#ed-trans-badge");
+  const auditEl = pane.querySelector("#ed-audit-meta");
+  const aiAllowed = !state.me || state.me.ai_enabled !== false;
+  const isExpired = Boolean(state.me && state.me.is_expired);
+
+  if (!aiAllowed) {
+    [polishBtn, polishTransBtn, promptTransBtn, directTransBtn].forEach((b) => {
+      if (!b) return;
+      b.disabled = true;
+      b.title = t("aiDisabledHint");
+    });
+  }
+  if (isExpired) {
+    saveBtn.disabled = true;
+    const ciBtn = pane.querySelector("#ci-save-btn");
+    if (ciBtn) ciBtn.disabled = true;
+  }
 
   function setAiActionBusy(busy) {
-    saveBtn.disabled = busy;
-    polishBtn.disabled = busy;
-    polishTransBtn.disabled = busy;
-    promptTransBtn.disabled = busy;
-    directTransBtn.disabled = busy;
+    saveBtn.disabled = busy || isExpired;
+    polishBtn.disabled = busy || !aiAllowed || isExpired;
+    polishTransBtn.disabled = busy || !aiAllowed || isExpired;
+    promptTransBtn.disabled = busy || !aiAllowed || isExpired;
+    directTransBtn.disabled = busy || !aiAllowed || isExpired;
   }
 
   async function runPolish(alsoTranslate = false) {
@@ -516,22 +542,50 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       tool: pane.querySelector("#ed-tool").value.trim(),
       spec: pane.querySelector("#ed-spec").value.trim(),
       duration_min: durRaw === "" ? null : Number(durRaw),
+      expected_updated_at: step.updated_at || null,
     };
     saveBtn.disabled = true;
     try {
       const updated = await api(`/api/steps/${step.id}`, { method: "PUT", body });
       Object.assign(step, updated);
+      if (auditEl && updated.updated_by_name && updated.updated_at) {
+        auditEl.textContent = t("stepLastEditedBy", {
+          name: updated.updated_by_name,
+          time: (updated.updated_at || "").slice(0, 16).replace("T", " "),
+        });
+        auditEl.classList.remove("hidden");
+      }
       if (onStepUpdated) onStepUpdated(updated);
       resetStepEditorDirty();
-      promptTransBtn.classList.remove("hidden");
-      promptTransBtn.textContent = t("promptTranslateBtn");
+      if (aiAllowed) {
+        promptTransBtn.classList.remove("hidden");
+        promptTransBtn.textContent = t("promptTranslateBtn");
+      }
       transStatus.textContent = t("stepSavedHint");
       transStatus.classList.remove("err");
       if (showToast) showToast(t("stepSavedEditorToast"));
     } catch (err) {
+      if (err.status === 409 && err.data && err.data.code === "conflict" && err.data.latest_step) {
+        const latest = err.data.latest_step;
+        const reload = await confirmModal({
+          title: t("conflictModalTitle"),
+          message: t("conflictModalMsg", { user: latest.updated_by_name || "—" }),
+          confirmText: t("conflictReloadBtn"),
+          cancelText: t("conflictKeepMineBtn"),
+        });
+        if (reload) {
+          Object.assign(step, latest);
+          if (onStepUpdated) onStepUpdated(latest);
+          renderStepEditor(latest, { onStepUpdated, onOpenLightbox, showToast });
+        } else {
+          // 保留目前輸入框內容，但同步基準時間戳，讓使用者再次點擊儲存時可覆蓋
+          step.updated_at = latest.updated_at;
+        }
+        return;
+      }
       if (showToast) showToast(t("saveFailedToast", { msg: err.message }), true);
     } finally {
-      saveBtn.disabled = false;
+      saveBtn.disabled = isExpired;
     }
   });
 

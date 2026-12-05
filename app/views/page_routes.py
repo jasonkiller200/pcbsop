@@ -118,10 +118,15 @@ def print_workorder(wo_id):
 @bp.get("/print/sop/<int:sop_id>")
 @login_required
 def print_sop(sop_id):
-    """可列印 SOP 工作指示單（預設 current_revision；未發佈或指定版號不存在回 404）。"""
+    """可列印 SOP 工作指示單（需具檢視權限；預設 current_revision；未發佈或指定版號不存在回 404）。"""
     sop = sop_model.get_sop(config.DB_PATH, sop_id)
     if not sop:
         abort(404)
+    access = sop_model.get_user_sop_access(config.DB_PATH, sop_id, g.user)
+    if not sop_model.can_execute_access(access):
+        if int(sop.get("current_revision") or 0) <= 0:
+            abort(404)
+        abort(403)
     rev_param = request.args.get("revision")
     if rev_param is not None and rev_param != "":
         try:

@@ -1,8 +1,8 @@
-/** 主程式入口：登入態判斷 + 模式路由（M1/M2 SOP 管理、M3 模式 C 裝配執行、M4 AI/備份/全模式 i18n/PWA）。 */
+/** 主程式入口：登入／自行註冊 + 多角色權限導覽（SOP 管理 / 裝配執行 / 管理員後台）+ 到期唯讀提示 + PWA。 */
 import { api } from "./api.js";
 import { state } from "./state.js";
 import { hydrateIcons, icon } from "./icons.js";
-import { initPwa } from "./pwa.js";
+import { clearApiCache, initPwa } from "./pwa.js";
 import { initTheme } from "./ui/theme.js";
 import { loadSops } from "./ui/sopList.js";
 import {
@@ -20,12 +20,24 @@ import {
   refreshChecklistView,
   resetChecklistState,
 } from "./ui/checklist.js";
+import {
+  enterAdminConsole,
+  refreshPendingBadgeSilently,
+  updatePendingNavBadge,
+} from "./ui/adminPanel.js";
 import { closeAiDrawer } from "./ui/aiAssistant.js";
 import { applyI18nToDom, getLang, initLang, setLang, t } from "./ui/i18n.js";
 
 const loginView = document.getElementById("login-view");
 const appView = document.getElementById("app-view");
+const authTabLogin = document.getElementById("auth-tab-login");
+const authTabRegister = document.getElementById("auth-tab-register");
 const loginForm = document.getElementById("login-form");
+const registerForm = document.getElementById("register-form");
+const registerSuccessBox = document.getElementById("register-success-box");
+const regBackLoginBtn = document.getElementById("reg-back-login-btn");
+const regSubmitBtn = document.getElementById("reg-submit-btn");
+const registerError = document.getElementById("register-error");
 const loginPassword = document.getElementById("login-password");
 const loginPwToggle = document.getElementById("login-pw-toggle");
 const loginSubmitBtn = document.getElementById("login-submit-btn");
@@ -35,17 +47,42 @@ const logoutBtn = document.getElementById("logout-btn");
 const topbarTitle = document.getElementById("topbar-title");
 const navSopBtn = document.getElementById("nav-sop-btn");
 const navChecklistBtn = document.getElementById("nav-checklist-btn");
+const navAdminBtn = document.getElementById("nav-admin-btn");
 const langSwitcher = document.getElementById("lang-switcher");
 const checklistView = document.getElementById("checklist-view");
+const adminView = document.getElementById("admin-view");
+const licenseBanner = document.getElementById("license-banner");
+const licenseBannerText = document.getElementById("license-banner-text");
 const backupWrap = document.getElementById("backup-wrap");
 const backupBtn = document.getElementById("backup-btn");
 const backupBtnLabel = document.getElementById("backup-btn-label");
 const backupLastTime = document.getElementById("backup-last-time");
 
-let adminWired = false;
-let currentMode = "sop"; // 'sop' | 'checklist'
+let sopManagerWired = false;
+let currentMode = "sop"; // 'sop' | 'checklist' | 'admin'
 let lastBackupMtime = null;
 let backupBusy = false;
+
+function switchAuthTab(mode) {
+  const isLogin = mode !== "register";
+  if (authTabLogin) {
+    authTabLogin.classList.toggle("active", isLogin);
+    authTabLogin.setAttribute("aria-selected", isLogin ? "true" : "false");
+  }
+  if (authTabRegister) {
+    authTabRegister.classList.toggle("active", !isLogin);
+    authTabRegister.setAttribute("aria-selected", !isLogin ? "true" : "false");
+  }
+  loginForm.classList.toggle("hidden", !isLogin);
+  if (registerForm) registerForm.classList.toggle("hidden", isLogin);
+  if (registerSuccessBox) registerSuccessBox.classList.add("hidden");
+  loginError.classList.add("hidden");
+  if (registerError) registerError.classList.add("hidden");
+}
+
+if (authTabLogin) authTabLogin.addEventListener("click", () => switchAuthTab("login"));
+if (authTabRegister) authTabRegister.addEventListener("click", () => switchAuthTab("register"));
+if (regBackLoginBtn) regBackLoginBtn.addEventListener("click", () => switchAuthTab("login"));
 
 function renderBackupStatus() {
   if (!backupLastTime) return;
@@ -55,6 +92,22 @@ function renderBackupStatus() {
   backupLastTime.textContent = lastBackupMtime
     ? t("backupLastTime", { time: lastBackupMtime })
     : t("backupNone");
+}
+
+function renderLicenseBanner() {
+  if (!licenseBanner || !licenseBannerText) return;
+  if (state.me && state.me.is_expired) {
+    licenseBannerText.textContent = t("licenseExpiredBanner", {
+      date: state.me.expires_at || "",
+    });
+    licenseBanner.classList.remove("hidden");
+  } else {
+    licenseBanner.classList.add("hidden");
+  }
+  const newSopBtn = document.getElementById("new-sop-btn");
+  if (newSopBtn && state.me) {
+    newSopBtn.classList.toggle("hidden", Boolean(state.me.is_expired));
+  }
 }
 
 async function loadBackupInfo() {
@@ -87,6 +140,20 @@ if (loginPwToggle && loginPassword) {
   });
 }
 
+function syncNavActive() {
+  const map = [
+    [navSopBtn, currentMode === "sop"],
+    [navChecklistBtn, currentMode === "checklist"],
+    [navAdminBtn, currentMode === "admin"],
+  ];
+  for (const [btn, active] of map) {
+    if (!btn) continue;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  }
+}
+
 function syncLangButtons() {
   const lang = getLang();
   langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
@@ -96,8 +163,18 @@ function syncLangButtons() {
   });
   applyI18nToDom();
   syncPwToggleUi();
-  topbarTitle.textContent = currentMode === "checklist" ? t("modeTitle") : t("appTitle");
+  if (state.me) {
+    const roleLabel = t(`role_${state.me.role}`);
+    meDisplay.textContent = `${state.me.display_name || state.me.username}（${roleLabel}）`;
+  }
+  topbarTitle.textContent =
+    currentMode === "checklist"
+      ? t("modeTitle")
+      : currentMode === "admin"
+        ? t("modeAdminTitle")
+        : t("appTitle");
   renderBackupStatus();
+  renderLicenseBanner();
 }
 
 langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
@@ -128,9 +205,12 @@ backupBtn.addEventListener("click", async () => {
 function showLogin() {
   closeAiDrawer();
   if (loginPassword) loginPassword.type = "password";
+  switchAuthTab("login");
   loginView.classList.remove("hidden");
   appView.classList.add("hidden");
   backupWrap.classList.add("hidden");
+  if (licenseBanner) licenseBanner.classList.add("hidden");
+  updatePendingNavBadge(0);
   state.me = null;
   lastBackupMtime = null;
   resetChecklistState();
@@ -144,12 +224,10 @@ async function switchToChecklist() {
   document.getElementById("role-gate").classList.add("hidden");
   document.getElementById("sop-list-view").classList.add("hidden");
   document.getElementById("sop-detail-view").classList.add("hidden");
+  if (adminView) adminView.classList.add("hidden");
   checklistView.classList.remove("hidden");
   backupWrap.classList.add("hidden");
-  navSopBtn.classList.remove("active");
-  navSopBtn.removeAttribute("aria-current");
-  navChecklistBtn.classList.add("active");
-  navChecklistBtn.setAttribute("aria-current", "page");
+  syncNavActive();
   syncLangButtons();
   await enterChecklist();
 }
@@ -158,59 +236,99 @@ async function switchToSopManager() {
   closeAiDrawer();
   currentMode = "sop";
   checklistView.classList.add("hidden");
+  if (adminView) adminView.classList.add("hidden");
   if (state.me && state.me.role === "admin") {
     backupWrap.classList.remove("hidden");
     loadBackupInfo();
+  } else {
+    backupWrap.classList.add("hidden");
   }
-  navSopBtn.classList.add("active");
-  navSopBtn.setAttribute("aria-current", "page");
-  navChecklistBtn.classList.remove("active");
-  navChecklistBtn.removeAttribute("aria-current");
+  syncNavActive();
   syncLangButtons();
-  await enterAdminSop();
+  await enterSopWorkspace();
+}
+
+async function switchToAdminConsole() {
+  if (!state.me || state.me.role !== "admin") return;
+  closeAiDrawer();
+  currentMode = "admin";
+  checklistView.classList.add("hidden");
+  document.getElementById("sop-list-view").classList.add("hidden");
+  document.getElementById("sop-detail-view").classList.add("hidden");
+  if (adminView) adminView.classList.remove("hidden");
+  backupWrap.classList.remove("hidden");
+  loadBackupInfo();
+  syncNavActive();
+  syncLangButtons();
+  await enterAdminConsole({
+    showToast,
+    onOpenSop: async (sopId) => {
+      currentMode = "sop";
+      if (adminView) adminView.classList.add("hidden");
+      syncNavActive();
+      syncLangButtons();
+      ensureSopWorkspaceWired();
+      await openSop(sopId).catch((e) =>
+        showToast(t("openSopFailed", { msg: e.message }), true)
+      );
+    },
+  });
 }
 
 async function showApp(me) {
   loginView.classList.add("hidden");
   appView.classList.remove("hidden");
-  meDisplay.textContent = `${me.display_name || me.username}（${me.role}）`;
   state.me = me;
 
   initLang(me.preferred_lang || "zh", me.id);
   initOutbox();
   setOnOutboxSynced(() => refreshChecklistView());
+  renderLicenseBanner();
 
-  if (me.role !== "admin") {
-    // operator 登入 → 直接進入模式 C（裝配執行）
+  if (me.role === "operator") {
     navSopBtn.classList.add("hidden");
     navChecklistBtn.classList.add("hidden");
+    if (navAdminBtn) navAdminBtn.classList.add("hidden");
     backupWrap.classList.add("hidden");
     await switchToChecklist();
     return;
   }
 
-  // admin → 頂欄提供 SOP 管理 + 裝配執行切換入口與備份按鈕
+  // admin 與 author 皆具備 SOP 管理 + 裝配執行切換；admin 另具後台管理與備份
   navSopBtn.classList.remove("hidden");
   navChecklistBtn.classList.remove("hidden");
+  if (navAdminBtn) {
+    navAdminBtn.classList.toggle("hidden", me.role !== "admin");
+  }
+  if (me.role === "admin") {
+    refreshPendingBadgeSilently();
+  }
   await switchToSopManager();
 }
 
-async function enterAdminSop() {
-  const open = (id) =>
-    openSop(id).catch((e) => showToast(t("openSopFailed", { msg: e.message }), true));
-  if (!adminWired) {
-    adminWired = true;
+function ensureSopWorkspaceWired() {
+  const open = (id, sopSummary = null) =>
+    openSop(id, { sopSummary }).catch((e) =>
+      showToast(t("openSopFailed", { msg: e.message }), true)
+    );
+  if (!sopManagerWired) {
+    sopManagerWired = true;
     setOnReturnToList(() => {
       loadSops(open).catch(() => {});
     });
     wireSopForm(open);
   }
+  return open;
+}
+
+async function enterSopWorkspace() {
+  const open = ensureSopWorkspaceWired();
   await loadSops(open).catch((e) => showToast(t("loadSopListFailed", { msg: e.message }), true));
   showList();
 }
 
 navSopBtn.addEventListener("click", async () => {
-  if (state.me && state.me.role === "admin") {
+  if (state.me && (state.me.role === "admin" || state.me.role === "author")) {
     if (currentMode === "sop") {
       const ok = await confirmDiscardIfDirty();
       if (!ok) return;
@@ -228,6 +346,18 @@ navChecklistBtn.addEventListener("click", async () => {
     switchToChecklist();
   }
 });
+
+if (navAdminBtn) {
+  navAdminBtn.addEventListener("click", async () => {
+    if (state.me && state.me.role === "admin") {
+      if (currentMode === "sop") {
+        const ok = await confirmDiscardIfDirty();
+        if (!ok) return;
+      }
+      switchToAdminConsole();
+    }
+  });
+}
 
 function wireSopForm(open) {
   const form = document.getElementById("new-sop-form");
@@ -250,7 +380,7 @@ function wireSopForm(open) {
       const created = await api("/api/sops", { method: "POST", body: { title_zh: title, machine_model } });
       form.reset();
       setOpen(false);
-      open(created.id);
+      open(created.id, created);
     } catch (err) {
       showToast(t("createSopFailed", { msg: err.message }), true);
     } finally {
@@ -285,10 +415,54 @@ loginForm.addEventListener("submit", async (e) => {
   }
 });
 
+if (registerForm) {
+  registerForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (registerError) registerError.classList.add("hidden");
+    const username = document.getElementById("reg-username").value.trim();
+    const display_name = document.getElementById("reg-display-name").value.trim();
+    const org_name = document.getElementById("reg-org-name").value.trim();
+    const contact_info = document.getElementById("reg-contact").value.trim();
+    const password = document.getElementById("reg-password").value;
+
+    if (regSubmitBtn) {
+      regSubmitBtn.disabled = true;
+      regSubmitBtn.textContent = t("regSubmitting");
+    }
+    try {
+      await api("/api/register", {
+        method: "POST",
+        body: {
+          username,
+          display_name,
+          org_name,
+          contact_info,
+          password,
+          preferred_lang: getLang(),
+        },
+      });
+      registerForm.reset();
+      registerForm.classList.add("hidden");
+      if (registerSuccessBox) registerSuccessBox.classList.remove("hidden");
+    } catch (err) {
+      if (registerError) {
+        registerError.textContent = err.message;
+        registerError.classList.remove("hidden");
+      }
+    } finally {
+      if (regSubmitBtn) {
+        regSubmitBtn.disabled = false;
+        regSubmitBtn.textContent = t("regSubmitBtn");
+      }
+    }
+  });
+}
+
 logoutBtn.addEventListener("click", async () => {
   try {
     await api("/api/logout", { method: "POST" });
   } catch { /* 忽略 */ }
+  await clearApiCache();
   showLogin();
 });
 
@@ -301,7 +475,7 @@ initPwa({
   onReconnect: () => runOutboxSync(),
 });
 
-// 開頁時恢復登入態（v1 不做離線登入）
+// 開頁時恢復登入態
 api("/api/me")
   .then(showApp)
   .catch(() => showLogin());

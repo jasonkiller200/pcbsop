@@ -69,4 +69,5 @@ def test_migration_v1_to_v2_adds_draft_revision_id(tmp_path):
     finally:
         conn.close()
     assert "draft_revision_id" in cols
-    assert v == "2"
+    assert "owner_id" in cols
+    assert v == str(SCHEMA_VERSION)

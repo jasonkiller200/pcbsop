@@ -1,4 +1,4 @@
-"""SOP 與步驟（M1 現場捕捉 + M2 編輯、排序、自檢項目與修訂發佈）。"""
+"""SOP 與步驟控制器（多人分權隔離、共同編輯樂觀鎖、SOP 刪除防呆、Git 結構化 Diff 與版本還原）。"""
 import json
 import os
 import re
@@ -8,7 +8,7 @@ from datetime import datetime
 from flask import Blueprint, g, jsonify, request
 
 import config
-from app.decorators import admin_required, login_required
+from app.decorators import admin_required, check_write_quota, login_required
 from app.models import sop as sop_model
 
 bp = Blueprint("sops", __name__)
@@ -79,7 +79,6 @@ def cleanup_step_photo_files(candidates) -> None:
     cand_set = {os.path.basename(str(n)) for n in (candidates or []) if n}
     if not cand_set:
         return
-    # 若候選照片本身帶有側車檔，將其 base_photo 一併納入候選檢查，避免孤兒底圖殘留
     extra_bases = set()
     for c in list(cand_set):
         meta = read_annotation_sidecar(c)
@@ -109,42 +108,105 @@ def _parse_optional_float(value, field_name: str):
         raise ValueError(f"{field_name} 須為數值")
 
 
+def _require_sop_edit(sop_id: int, check_quota: bool = True):
+    """確認目前登入者對 sop_id 具備編輯權限（admin / owner / edit）且未過期。"""
+    if g.user["role"] == "operator":
+        return None, (jsonify(error="需要管理員或編輯權限"), 403)
+    if check_quota:
+        ok_q, err_q = check_write_quota(g.user)
+        if not ok_q:
+            return None, (jsonify(error=err_q, code="license_expired"), 403)
+    access = sop_model.get_user_sop_access(_db(), sop_id, g.user)
+    if access is None:
+        return None, (jsonify(error="SOP 不存在"), 404)
+    if not sop_model.can_edit_access(access):
+        return None, (jsonify(error="無權限編輯此 SOP"), 403)
+    return access, None
+
+
+def _require_step_edit(step_id: int, check_quota: bool = True):
+    """確認目前登入者對 step_id 所屬 SOP 具備編輯權限。"""
+    if g.user["role"] == "operator":
+        return None, (jsonify(error="需要管理員或編輯權限"), 403)
+    if check_quota:
+        ok_q, err_q = check_write_quota(g.user)
+        if not ok_q:
+            return None, (jsonify(error=err_q, code="license_expired"), 403)
+    sop_id = sop_model.get_step_sop_id(_db(), step_id)
+    if sop_id is None:
+        return None, (jsonify(error="步驟不存在"), 404)
+    access = sop_model.get_user_sop_access(_db(), sop_id, g.user)
+    if access is None:
+        return None, (jsonify(error="步驟不存在"), 404)
+    if not sop_model.can_edit_access(access):
+        return None, (jsonify(error="無權限編輯此步驟"), 403)
+    return sop_id, None
+
+
 @bp.get("/api/sops")
 @login_required
 def list_sops():
-    """SOP 清單：admin 看全部，operator 只看已發佈 SOP。"""
-    published_only = g.user["role"] != "admin"
-    return jsonify(sop_model.list_sops(_db(), published_only=published_only))
+    """SOP 清單：依角色與授權矩陣回傳可見 SOP（預設私有）。"""
+    return jsonify(sop_model.list_sops_for_user(_db(), g.user))
 
 
 @bp.post("/api/sops")
-@admin_required
+@login_required
 def create_sop():
+    """建立新 SOP（admin 與 author 可建；預設私有 owner_id = g.user['id']；檢查效期與數量配額）。"""
+    if g.user["role"] not in ("admin", "author"):
+        return jsonify(error="需要管理員或 SOP 建立權限"), 403
+    ok_q, err_q = check_write_quota(g.user)
+    if not ok_q:
+        return jsonify(error=err_q, code="license_expired"), 403
+
+    if g.user["role"] != "admin" and g.user["max_sops"] is not None:
+        max_limit = int(g.user["max_sops"])
+        cur_cnt = sop_model.count_user_sops(_db(), g.user["id"])
+        if cur_cnt >= max_limit:
+            return (
+                jsonify(
+                    error=f"已達帳號 SOP 建立數量上限（{cur_cnt}/{max_limit}），請聯絡管理員擴充配額",
+                    code="quota_exceeded",
+                    current=cur_cnt,
+                    max_sops=max_limit,
+                ),
+                403,
+            )
+
     data = request.get_json(silent=True) or {}
     title = str(data.get("title_zh", "")).strip()
     machine_model = str(data.get("machine_model", "")).strip() or None
     if not title:
         return jsonify(error="請輸入 SOP 標題"), 400
     sop_id = sop_model.create_sop(_db(), title, machine_model, g.user["id"])
-    return jsonify(sop_model.get_sop(_db(), sop_id)), 201
+    created = sop_model.get_sop(_db(), sop_id)
+    created["my_access"] = sop_model.get_user_sop_access(_db(), sop_id, g.user)
+    return jsonify(created), 201
 
 
 @bp.get("/api/sops/<int:sop_id>")
 @login_required
 def get_sop(sop_id):
-    """取得 SOP 草稿詳情（僅 admin 可看；operator 回 404）。"""
-    if g.user["role"] != "admin":
+    """取得 SOP 草稿詳情（僅具備編輯權限者可看草稿；operator 或無權限者回 404）。"""
+    access = sop_model.get_user_sop_access(_db(), sop_id, g.user)
+    if access is None or not sop_model.can_edit_access(access):
         return jsonify(error="SOP 不存在"), 404
     data = sop_model.get_sop_detail(_db(), sop_id)
     if not data:
         return jsonify(error="SOP 不存在"), 404
+    data["sop"]["my_access"] = access
     return jsonify(data)
 
 
 @bp.put("/api/sops/<int:sop_id>")
-@admin_required
+@login_required
 def update_sop(sop_id):
     """更新 SOP 主檔標題（中/英）與機型。"""
+    access, err = _require_sop_edit(sop_id)
+    if err:
+        return err
+
     data = request.get_json(silent=True) or {}
     fields = {}
     if "title_zh" in data:
@@ -160,19 +222,94 @@ def update_sop(sop_id):
         fields["machine_model"] = None if val is None else (str(val).strip() or None)
     if not fields:
         return jsonify(error="請提供至少一個更新欄位"), 400
-    ok = sop_model.update_sop(_db(), sop_id, fields)
+    ok = sop_model.update_sop(_db(), sop_id, fields, user_id=g.user["id"])
     if not ok:
         return jsonify(error="SOP 不存在"), 404
-    return jsonify(sop_model.get_sop(_db(), sop_id))
+    updated = sop_model.get_sop(_db(), sop_id)
+    updated["my_access"] = access
+    return jsonify(updated)
+
+
+@bp.delete("/api/sops/<int:sop_id>")
+@login_required
+def delete_sop(sop_id):
+    """刪除整份 SOP（僅建立者 owner 或 admin 可刪除；有歷史工單預設 409，admin 傳 ?force=1 可強制連同工單刪除）。"""
+    if g.user["role"] == "operator":
+        return jsonify(error="需要管理員或擁有者權限"), 403
+    if g.user["role"] != "admin":
+        ok_q, err_q = check_write_quota(g.user)
+        if not ok_q:
+            return jsonify(error=err_q, code="license_expired"), 403
+
+    access = sop_model.get_user_sop_access(_db(), sop_id, g.user)
+    if access is None:
+        return jsonify(error="SOP 不存在"), 404
+    if access not in ("admin", "owner"):
+        return jsonify(error="僅 SOP 建立者或系統管理員可刪除整份 SOP"), 403
+
+    force = request.args.get("force") == "1"
+    if force and g.user["role"] != "admin":
+        return jsonify(error="此 SOP 含有歷史工單紀錄，僅系統管理員可執行強制刪除"), 403
+
+    ok, code, wo_cnt, rem_steps, rem_wo_photos = sop_model.delete_sop(
+        _db(), sop_id, force_with_workorders=force
+    )
+    if not ok:
+        if code == 404:
+            return jsonify(error="SOP 不存在"), 404
+        return (
+            jsonify(
+                error=f"此 SOP 已有 {wo_cnt} 筆歷史工單紀錄，預設禁止刪除以保護生產稽核軌跡",
+                code="has_work_orders",
+                work_order_count=wo_cnt,
+                can_force=(g.user["role"] == "admin"),
+            ),
+            409,
+        )
+
+    cleanup_step_photo_files(rem_steps)
+    delete_media(rem_wo_photos)
+    return jsonify(ok=True, deleted_work_orders=wo_cnt)
+
+
+@bp.get("/api/sops/<int:sop_id>/permissions")
+@admin_required
+def get_sop_permissions(sop_id):
+    """讀取 SOP 開放權限設定（admin 專用）。"""
+    perms = sop_model.get_sop_permissions(_db(), sop_id)
+    if perms is None:
+        return jsonify(error="SOP 不存在"), 404
+    return jsonify(perms)
+
+
+@bp.put("/api/sops/<int:sop_id>/permissions")
+@admin_required
+def update_sop_permissions(sop_id):
+    """整批設定 SOP 開放權限（admin 專用：is_public + grants[{user_id, access_level}]）。"""
+    data = request.get_json(silent=True) or {}
+    is_public = bool(data.get("is_public"))
+    grants = data.get("grants")
+    if grants is not None and not isinstance(grants, list):
+        return jsonify(error="grants 須為陣列"), 400
+    try:
+        updated = sop_model.set_sop_permissions(
+            _db(), sop_id, is_public=is_public, grants=grants or [], granted_by=g.user["id"]
+        )
+    except LookupError as e:
+        return jsonify(error=str(e)), 404
+    except (ValueError, KeyError, TypeError) as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(updated)
 
 
 @bp.post("/api/sops/<int:sop_id>/steps")
-@admin_required
+@login_required
 def add_step(sop_id):
-    """新增步驟到草稿（multipart：title / content / photo / client_uuid）。
+    """新增步驟到草稿（multipart：title / content / photo / client_uuid）。"""
+    _access, err = _require_sop_edit(sop_id)
+    if err:
+        return err
 
-    client_uuid 冪等：離線重傳同一筆回 200 與既有 id。
-    """
     title = str(request.form.get("title", "")).strip()
     content = str(request.form.get("content", "")).strip()
     client_uuid = str(request.form.get("client_uuid", "")).strip() or None
@@ -210,14 +347,14 @@ def add_step(sop_id):
     try:
         step_id, existed = sop_model.add_step_to_draft(
             _db(), sop_id, title, content,
-            photo_names, client_uuid,
+            photo_names, client_uuid, user_id=g.user["id"],
         )
     except ValueError as e:
         delete_media(photo_names + extra_bases)
         return jsonify(error=str(e)), 404
     if existed:
         if photo_names or extra_bases:
-            delete_media(photo_names + extra_bases)  # 重傳多存的照片不保留
+            delete_media(photo_names + extra_bases)
     else:
         for s_name, s_meta in pending_sidecars:
             write_annotation_sidecar(s_name, s_meta)
@@ -225,9 +362,13 @@ def add_step(sop_id):
 
 
 @bp.put("/api/steps/<int:step_id>")
-@admin_required
+@login_required
 def update_step(step_id):
-    """更新步驟欄位（中英雙語標題/說明/警告、工具、規格、預估時間）。"""
+    """更新步驟欄位（支援 expected_updated_at 共同編輯樂觀鎖，衝突回 409）。"""
+    _sop_id, err = _require_step_edit(step_id)
+    if err:
+        return err
+
     data = request.get_json(silent=True) or {}
     fields = {}
     if "title_zh" in data:
@@ -262,16 +403,42 @@ def update_step(step_id):
         if not sop_model.get_step(_db(), step_id):
             return jsonify(error="步驟不存在"), 404
         return jsonify(error="無更新內容"), 400
-    ok = sop_model.update_step(_db(), step_id, fields=fields)
+
+    expected_updated_at = (
+        str(data["expected_updated_at"]).strip()
+        if data.get("expected_updated_at")
+        else None
+    )
+    try:
+        ok = sop_model.update_step(
+            _db(),
+            step_id,
+            fields=fields,
+            user_id=g.user["id"],
+            expected_updated_at=expected_updated_at,
+        )
+    except sop_model.ConflictError as e:
+        latest = sop_model.get_step(_db(), step_id)
+        return (
+            jsonify(
+                error=str(e),
+                code="conflict",
+                latest_step=latest,
+            ),
+            409,
+        )
     if not ok:
         return jsonify(error="步驟不存在"), 404
     return jsonify(sop_model.get_step(_db(), step_id))
 
 
 @bp.delete("/api/steps/<int:step_id>")
-@admin_required
+@login_required
 def delete_step(step_id):
-    deleted, names = sop_model.delete_step(_db(), step_id)
+    _sop_id, err = _require_step_edit(step_id)
+    if err:
+        return err
+    deleted, names = sop_model.delete_step(_db(), step_id, user_id=g.user["id"])
     if not deleted:
         return jsonify(error="步驟不存在"), 404
     cleanup_step_photo_files(names)
@@ -279,15 +446,20 @@ def delete_step(step_id):
 
 
 @bp.post("/api/steps/<int:step_id>/photos")
-@admin_required
+@login_required
 def add_step_photos(step_id):
     """補傳一張或多張照片至草稿步驟（multipart: photo）。"""
+    _sop_id, err = _require_step_edit(step_id)
+    if err:
+        return err
     files = [f for f in request.files.getlist("photo") if f is not None and f.filename]
     if not files:
         return jsonify(error="請選擇要上傳的照片"), 400
     saved_names = [save_upload(f) for f in files]
     try:
-        updated = sop_model.append_step_photos(_db(), step_id, saved_names)
+        updated = sop_model.append_step_photos(
+            _db(), step_id, saved_names, user_id=g.user["id"]
+        )
     except LookupError as e:
         delete_media(saved_names)
         return jsonify(error=str(e)), 404
@@ -298,16 +470,21 @@ def add_step_photos(step_id):
 
 
 @bp.put("/api/steps/<int:step_id>/photos/order")
-@admin_required
+@login_required
 def reorder_step_photos(step_id):
     """重排步驟照片順序（例如將指定照片移至第一張主圖）。"""
+    _sop_id, err = _require_step_edit(step_id)
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
     names = data.get("photo_names")
     if not isinstance(names, list) or any(not isinstance(x, str) or not x.strip() for x in names):
         return jsonify(error="photo_names 須為字串陣列"), 400
     clean = [os.path.basename(x.strip()) for x in names]
     try:
-        updated = sop_model.reorder_step_photos(_db(), step_id, clean)
+        updated = sop_model.reorder_step_photos(
+            _db(), step_id, clean, user_id=g.user["id"]
+        )
     except LookupError as e:
         return jsonify(error=str(e)), 404
     except ValueError as e:
@@ -316,9 +493,12 @@ def reorder_step_photos(step_id):
 
 
 @bp.get("/api/steps/<int:step_id>/photos/<string:photo_name>/annotation")
-@admin_required
+@login_required
 def get_step_photo_annotation(step_id, photo_name):
     """讀取指定步驟照片的非破壞性標註圖層與乾淨底圖路徑。"""
+    _sop_id, err = _require_step_edit(step_id, check_quota=False)
+    if err:
+        return err
     step = sop_model.get_step(_db(), step_id)
     if not step:
         return jsonify(error="步驟不存在"), 404
@@ -352,16 +532,18 @@ def get_step_photo_annotation(step_id, photo_name):
 
 
 @bp.put("/api/steps/<int:step_id>/photos/<string:photo_name>")
-@admin_required
+@login_required
 def replace_step_photo(step_id, photo_name):
     """以標註後的新圖片替換或另存步驟照片（Copy-on-Write + 保存可重編 .ann.json 圖層）。"""
+    _sop_id, err = _require_step_edit(step_id)
+    if err:
+        return err
     safe_target = os.path.basename(photo_name)
     f = request.files.get("photo")
     if f is None or not f.filename:
         return jsonify(error="請提供標註後的圖片檔"), 400
     copy_mode = str(request.form.get("mode", "replace")).strip().lower() == "copy"
 
-    # 解析前端傳來的圖層 JSON（若有）
     ann_raw = request.form.get("annotation")
     ann_data = None
     if ann_raw:
@@ -381,7 +563,7 @@ def replace_step_photo(step_id, photo_name):
     new_name = save_upload(f)
     try:
         updated, removable = sop_model.replace_or_copy_step_photo(
-            _db(), step_id, safe_target, new_name, copy_mode=copy_mode
+            _db(), step_id, safe_target, new_name, copy_mode=copy_mode, user_id=g.user["id"]
         )
     except LookupError as e:
         delete_media([new_name] + ([uploaded_base_name] if uploaded_base_name else []))
@@ -393,7 +575,6 @@ def replace_step_photo(step_id, photo_name):
         delete_media([new_name] + ([uploaded_base_name] if uploaded_base_name else []))
         return jsonify(error=str(e)), 400
 
-    # 寫入新圖的標註圖層側車檔（必先於 cleanup_step_photo_files 以保護引用的 base_photo）
     if ann_data is not None:
         shapes = ann_data.get("shapes") if isinstance(ann_data.get("shapes"), list) else []
         if shapes:
@@ -419,7 +600,6 @@ def replace_step_photo(step_id, photo_name):
                 },
             )
         elif uploaded_base_name:
-            # 無標註物件時 new_name 本身即為乾淨新圖，多傳的 base_photo 不需留存
             delete_media([uploaded_base_name])
     elif uploaded_base_name:
         delete_media([uploaded_base_name])
@@ -429,12 +609,17 @@ def replace_step_photo(step_id, photo_name):
 
 
 @bp.delete("/api/steps/<int:step_id>/photos/<string:photo_name>")
-@admin_required
+@login_required
 def delete_step_photo(step_id, photo_name):
     """從草稿步驟刪除指定照片（若無其他修訂與側車檔引用才刪除磁碟檔）。"""
+    _sop_id, err = _require_step_edit(step_id)
+    if err:
+        return err
     safe_target = os.path.basename(photo_name)
     try:
-        updated, removable = sop_model.remove_step_photo(_db(), step_id, safe_target)
+        updated, removable = sop_model.remove_step_photo(
+            _db(), step_id, safe_target, user_id=g.user["id"]
+        )
     except LookupError as e:
         return jsonify(error=str(e)), 404
     except KeyError as e:
@@ -446,15 +631,18 @@ def delete_step_photo(step_id, photo_name):
 
 
 @bp.put("/api/sops/<int:sop_id>/steps/order")
-@admin_required
+@login_required
 def reorder_steps(sop_id):
     """重排目前草稿修訂的全部步驟順序（seq 1..n）。"""
+    _access, err = _require_sop_edit(sop_id)
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
     order = data.get("order")
     if not isinstance(order, list) or any(isinstance(x, bool) or not isinstance(x, int) for x in order):
         return jsonify(error="order 須為步驟 ID 整數清單"), 400
     try:
-        sop_model.reorder_draft_steps(_db(), sop_id, order)
+        sop_model.reorder_draft_steps(_db(), sop_id, order, user_id=g.user["id"])
     except LookupError as e:
         return jsonify(error=str(e)), 404
     except ValueError as e:
@@ -463,9 +651,12 @@ def reorder_steps(sop_id):
 
 
 @bp.put("/api/steps/<int:step_id>/check-items")
-@admin_required
+@login_required
 def replace_check_items(step_id):
     """整批取代步驟的自檢項目清單（seq 1..n）。"""
+    _sop_id, err = _require_step_edit(step_id)
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
     raw_items = data.get("items")
     if not isinstance(raw_items, list):
@@ -502,16 +693,21 @@ def replace_check_items(step_id):
         })
 
     try:
-        saved = sop_model.replace_check_items(_db(), step_id, cleaned)
+        saved = sop_model.replace_check_items(
+            _db(), step_id, cleaned, user_id=g.user["id"]
+        )
     except LookupError as e:
         return jsonify(error=str(e)), 404
     return jsonify(items=saved)
 
 
 @bp.post("/api/sops/<int:sop_id>/publish")
-@admin_required
+@login_required
 def publish_sop(sop_id):
     """發佈目前草稿修訂為正式版本，並複製建立新草稿。"""
+    access, err = _require_sop_edit(sop_id)
+    if err:
+        return err
     data = request.get_json(silent=True) or {}
     note = str(data.get("note", "")).strip() or None
     try:
@@ -520,13 +716,17 @@ def publish_sop(sop_id):
         return jsonify(error=str(e)), 404
     except ValueError as e:
         return jsonify(error=str(e)), 400
+    updated_sop["my_access"] = access
     return jsonify(sop=updated_sop, published_revision=pub_rev)
 
 
 @bp.get("/api/sops/<int:sop_id>/revisions")
-@admin_required
+@login_required
 def list_revisions(sop_id):
     """列出已發佈修訂歷史（revision 降序）。"""
+    _access, err = _require_sop_edit(sop_id, check_quota=False)
+    if err:
+        return err
     revs = sop_model.list_revisions(_db(), sop_id)
     if revs is None:
         return jsonify(error="SOP 不存在"), 404
@@ -534,10 +734,83 @@ def list_revisions(sop_id):
 
 
 @bp.get("/api/sops/<int:sop_id>/revisions/<int:rev>")
-@admin_required
+@login_required
 def get_revision(sop_id, rev):
     """取得指定已發佈修訂的唯讀內容。"""
+    _access, err = _require_sop_edit(sop_id, check_quota=False)
+    if err:
+        return err
     detail = sop_model.get_revision_detail(_db(), sop_id, rev)
     if detail is None:
         return jsonify(error="修訂版本不存在"), 404
+    return jsonify(detail)
+
+
+def _parse_rev_ref(raw):
+    if raw is None or str(raw).strip() == "":
+        return None
+    s = str(raw).strip()
+    if s == "draft":
+        return "draft"
+    val = int(s)
+    if val < 0:
+        raise ValueError("版本號不可為負數")
+    return val
+
+
+@bp.get("/api/sops/<int:sop_id>/diff")
+@login_required
+def diff_sop(sop_id):
+    """Git 風格結構化差異比對（預設 current_revision vs draft，亦支援任意兩版號比對）。"""
+    _access, err = _require_sop_edit(sop_id, check_quota=False)
+    if err:
+        return err
+    try:
+        base_ref = _parse_rev_ref(request.args.get("base"))
+        target_ref = _parse_rev_ref(request.args.get("target"))
+        diff = sop_model.compute_sop_diff(_db(), sop_id, base=base_ref, target=target_ref)
+    except LookupError as e:
+        return jsonify(error=str(e)), 404
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(diff)
+
+
+@bp.post("/api/sops/<int:sop_id>/draft/restore")
+@login_required
+def restore_draft(sop_id):
+    """以指定歷史發佈版本（預設目前正式版 current_revision）覆蓋重置目前草稿（Git reset/checkout）。"""
+    access, err = _require_sop_edit(sop_id, check_quota=True)
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    rev_raw = data.get("revision")
+    if rev_raw is None or rev_raw == "":
+        sop_hdr = sop_model.get_sop(_db(), sop_id)
+        if not sop_hdr:
+            return jsonify(error="SOP 不存在"), 404
+        rev = int(sop_hdr.get("current_revision") or 0)
+        if rev <= 0:
+            return jsonify(error="此 SOP 尚未發佈過正式版，無可還原的基準版本"), 400
+    else:
+        if isinstance(rev_raw, bool):
+            return jsonify(error="無效的版本號"), 400
+        try:
+            rev = int(rev_raw)
+        except (TypeError, ValueError):
+            return jsonify(error="無效的版本號"), 400
+        if rev <= 0:
+            return jsonify(error="請指定大於 0 的已發佈版本號"), 400
+
+    try:
+        detail, removable = sop_model.restore_draft_from_revision(
+            _db(), sop_id, rev, user_id=g.user["id"]
+        )
+    except LookupError as e:
+        return jsonify(error=str(e)), 404
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+
+    cleanup_step_photo_files(removable)
+    detail["sop"]["my_access"] = access
     return jsonify(detail)

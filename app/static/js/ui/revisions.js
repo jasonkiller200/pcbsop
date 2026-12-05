@@ -1,10 +1,13 @@
-/** M2 修訂歷史面板與已發佈版本唯讀檢視（M4：全模式 i18n + 列印工作指示單）。 */
+/** M2 修訂歷史面板、已發佈版本唯讀檢視與 Git 風格「與草稿比對／還原此版至草稿」功能。 */
 import { api } from "../api.js";
 import { icon } from "../icons.js";
+import { state } from "../state.js";
+import { confirmModal } from "./modal.js";
 import { escapeHtml } from "./sopList.js";
+import { openDiffModal } from "./publishModal.js";
 import { t } from "./i18n.js";
 
-let lastReadonlyCtx = null; // { sopId, data, callbacks }
+let lastReadonlyCtx = null; // { sopId, data, callbacks, sharedReadonly }
 let wiredLang = false;
 
 function typeShortLabel(type) {
@@ -95,7 +98,12 @@ export function exitRevisionReadonly() {
   if (layout) layout.classList.remove("hidden");
 }
 
-function renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox } = {}) {
+function renderReadonlyContent(
+  sopId,
+  data,
+  { onBackToDraft, onOpenLightbox, onRestoredDraft, showToast } = {},
+  { sharedReadonly = false } = {}
+) {
   const ro = document.getElementById("revision-readonly-view");
   if (!ro) return;
 
@@ -172,15 +180,32 @@ function renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox } = 
       </div>`;
   }).join("");
 
+  const canWrite = !sharedReadonly && (!state.me || !state.me.is_expired);
+  const bannerTitle = sharedReadonly
+    ? t("sopReadonlyBanner", { rev: data.revision })
+    : t("revisionReadonlyBanner", { rev: data.revision });
+
+  const gitButtonsHtml = !sharedReadonly
+    ? `
+      <button type="button" id="ro-diff-btn" class="btn-ghost">${icon("gitCompare", 15)}<span>${escapeHtml(t("compareWithDraftBtn"))}</span></button>
+      ${
+        canWrite
+          ? `<button type="button" id="ro-restore-btn" class="btn-ghost">${icon("rotateCcw", 15)}<span>${escapeHtml(t("restoreRevBtn"))}</span></button>`
+          : ""
+      }
+      <button type="button" id="back-to-draft-btn" class="btn-primary">${escapeHtml(t("backToDraftBtn"))}</button>
+    `
+    : "";
+
   ro.innerHTML = `
     <div class="revision-banner">
       <div class="revision-banner-info">
-        <div class="revision-banner-title">${icon("lock", 16)}<span>${escapeHtml(t("revisionReadonlyBanner", { rev: data.revision }))}</span></div>
+        <div class="revision-banner-title">${icon("lock", 16)}<span>${escapeHtml(bannerTitle)}</span></div>
         <div class="revision-banner-sub">${escapeHtml(data.note || t("revisionNoNote"))}${dt ? " ・ " + escapeHtml(dt) : ""}</div>
       </div>
       <div class="ro-banner-actions">
         <button type="button" id="ro-print-btn" class="btn-ghost">${icon("printer", 16)}<span>${escapeHtml(t("printSop"))}</span></button>
-        <button type="button" id="back-to-draft-btn" class="btn-primary">${escapeHtml(t("backToDraftBtn"))}</button>
+        ${gitButtonsHtml}
       </div>
     </div>
     <div class="ro-step-list">${stepsHtml || `<p class="empty-tip">${escapeHtml(t("revisionNoSteps"))}</p>`}</div>
@@ -189,10 +214,54 @@ function renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox } = 
   ro.querySelector("#ro-print-btn").addEventListener("click", () => {
     window.open(`/print/sop/${sopId}?revision=${data.revision}`, "_blank");
   });
-  ro.querySelector("#back-to-draft-btn").addEventListener("click", () => {
-    exitRevisionReadonly();
-    if (onBackToDraft) onBackToDraft();
-  });
+
+  const diffBtn = ro.querySelector("#ro-diff-btn");
+  if (diffBtn) {
+    diffBtn.addEventListener("click", () => {
+      if (state.currentSop) {
+        openDiffModal(state.currentSop, {
+          initialBase: data.revision,
+          initialTarget: "draft",
+          showToast,
+        });
+      }
+    });
+  }
+
+  const restoreBtn = ro.querySelector("#ro-restore-btn");
+  if (restoreBtn) {
+    restoreBtn.addEventListener("click", async () => {
+      const ok = await confirmModal({
+        title: t("restoreRevConfirmTitle"),
+        message: t("restoreRevConfirmMsg", { rev: data.revision }),
+        confirmText: t("restoreRevBtn"),
+        cancelText: t("cancel"),
+      });
+      if (!ok) return;
+      restoreBtn.disabled = true;
+      try {
+        await api(`/api/sops/${sopId}/draft/restore`, {
+          method: "POST",
+          body: { revision: data.revision },
+        });
+        exitRevisionReadonly();
+        if (showToast) showToast(t("revRestoredToast", { rev: data.revision }));
+        if (onRestoredDraft) await onRestoredDraft();
+      } catch (err) {
+        restoreBtn.disabled = false;
+        if (showToast) showToast(err.message, true);
+      }
+    });
+  }
+
+  const backBtn = ro.querySelector("#back-to-draft-btn");
+  if (backBtn) {
+    backBtn.addEventListener("click", () => {
+      exitRevisionReadonly();
+      if (onBackToDraft) onBackToDraft();
+    });
+  }
+
   ro.querySelectorAll(".step-thumb").forEach((img) =>
     img.addEventListener("click", () => {
       if (onOpenLightbox) onOpenLightbox(`/media/${img.dataset.media}`);
@@ -200,29 +269,62 @@ function renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox } = 
   );
 }
 
-export async function openRevisionReadonly(sopId, revision, { onBackToDraft, onOpenLightbox, showToast } = {}) {
-  const ro = document.getElementById("revision-readonly-view");
-  const layout = document.getElementById("editor-layout");
-  if (!ro || !layout) return;
-
+function ensureLangListener() {
   if (!wiredLang && typeof window !== "undefined") {
     wiredLang = true;
     window.addEventListener("langchange", () => {
       const roEl = document.getElementById("revision-readonly-view");
       if (lastReadonlyCtx && roEl && !roEl.classList.contains("hidden")) {
-        renderReadonlyContent(lastReadonlyCtx.sopId, lastReadonlyCtx.data, lastReadonlyCtx.callbacks);
+        renderReadonlyContent(
+          lastReadonlyCtx.sopId,
+          lastReadonlyCtx.data,
+          lastReadonlyCtx.callbacks,
+          { sharedReadonly: lastReadonlyCtx.sharedReadonly }
+        );
       }
     });
   }
+}
+
+export async function openRevisionReadonly(
+  sopId,
+  revision,
+  { onBackToDraft, onOpenLightbox, onRestoredDraft, showToast } = {}
+) {
+  const ro = document.getElementById("revision-readonly-view");
+  const layout = document.getElementById("editor-layout");
+  if (!ro || !layout) return;
+  ensureLangListener();
 
   try {
     const data = await api(`/api/sops/${sopId}/revisions/${revision}`);
     closeRevisionPanel();
     layout.classList.add("hidden");
     ro.classList.remove("hidden");
-    lastReadonlyCtx = { sopId, data, callbacks: { onBackToDraft, onOpenLightbox } };
-    renderReadonlyContent(sopId, data, { onBackToDraft, onOpenLightbox });
+    const callbacks = { onBackToDraft, onOpenLightbox, onRestoredDraft, showToast };
+    lastReadonlyCtx = { sopId, data, callbacks, sharedReadonly: false };
+    renderReadonlyContent(sopId, data, callbacks, { sharedReadonly: false });
   } catch (err) {
     if (showToast) showToast(t("revisionLoadFailed", { msg: err.message }), true);
   }
+}
+
+/** 供僅具 execute（唯讀檢視）權限的使用者在 SOP 管理直接檢視已發佈內容。 */
+export function renderSharedPublishedReadonly(pubData, { onOpenLightbox, showToast } = {}) {
+  const ro = document.getElementById("revision-readonly-view");
+  const layout = document.getElementById("editor-layout");
+  if (!ro || !layout) return;
+  ensureLangListener();
+
+  const data = {
+    revision: pubData.revision,
+    note: pubData.note,
+    created_at: pubData.published_at || pubData.sop?.updated_at || "",
+    steps: pubData.steps || [],
+  };
+  layout.classList.add("hidden");
+  ro.classList.remove("hidden");
+  const callbacks = { onOpenLightbox, showToast };
+  lastReadonlyCtx = { sopId: pubData.sop.id, data, callbacks, sharedReadonly: true };
+  renderReadonlyContent(pubData.sop.id, data, callbacks, { sharedReadonly: true });
 }

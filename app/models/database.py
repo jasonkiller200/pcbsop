@@ -7,12 +7,13 @@ import os
 import sqlite3
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA_TABLES = (
     "meta",
     "users",
     "sops",
+    "sop_permissions",
     "sop_revisions",
     "sop_steps",
     "sop_check_items",
@@ -30,29 +31,50 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT
 );
 
--- 使用者（admin / operator）
+-- 使用者（admin / author / operator；含註冊審核狀態與線下付費授權配額）
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL UNIQUE,
   display_name TEXT,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'operator',
+  status TEXT NOT NULL DEFAULT 'active',
+  org_name TEXT,
+  contact_info TEXT,
   preferred_lang TEXT NOT NULL DEFAULT 'zh',
+  expires_at TEXT,
+  max_sops INTEGER,
+  ai_enabled INTEGER NOT NULL DEFAULT 1,
+  billing_note TEXT,
   created_at TEXT NOT NULL
 );
 
--- SOP 主檔
+-- SOP 主檔（預設私有：owner_id + sop_permissions 控制可見與共同編輯）
 CREATE TABLE IF NOT EXISTS sops (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title_zh TEXT NOT NULL,
   title_en TEXT,
   machine_model TEXT,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  is_public INTEGER NOT NULL DEFAULT 0,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   current_revision INTEGER NOT NULL DEFAULT 0,
   draft_revision_id INTEGER REFERENCES sop_revisions(id),
   status TEXT NOT NULL DEFAULT 'draft',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- SOP 授權關聯表（access_level: 'execute' 唯讀執行 | 'edit' 共同編輯）
+CREATE TABLE IF NOT EXISTS sop_permissions (
+  sop_id INTEGER NOT NULL REFERENCES sops(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  access_level TEXT NOT NULL DEFAULT 'execute',
+  granted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (sop_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_sop_permissions_user ON sop_permissions(user_id);
 
 -- SOP 修訂快照（步驟資料以修訂為單位存整份快照）
 CREATE TABLE IF NOT EXISTS sop_revisions (
@@ -65,11 +87,12 @@ CREATE TABLE IF NOT EXISTS sop_revisions (
   UNIQUE(sop_id, revision)
 );
 
--- 步驟（屬某修訂；中英雙語欄位；photo_names 為 JSON 檔名清單）
+-- 步驟（屬某修訂；step_uid 跨修訂追蹤同一步驟供類 Git Diff 比對）
 CREATE TABLE IF NOT EXISTS sop_steps (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   sop_id INTEGER NOT NULL REFERENCES sops(id) ON DELETE CASCADE,
   revision_id INTEGER NOT NULL REFERENCES sop_revisions(id) ON DELETE CASCADE,
+  step_uid TEXT,
   seq INTEGER NOT NULL,
   title_zh TEXT NOT NULL,
   title_en TEXT,
@@ -81,6 +104,7 @@ CREATE TABLE IF NOT EXISTS sop_steps (
   spec TEXT,
   photo_names TEXT,
   duration_min INTEGER,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   client_uuid TEXT UNIQUE,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -189,16 +213,47 @@ def _current_version(conn: sqlite3.Connection) -> int:
     return int(row["value"]) if row else 0
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, col: str, ddl_tail: str) -> None:
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if col not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl_tail}")
+
+
 def _migrate(conn: sqlite3.Connection, from_version: int) -> None:
     """版本遷移：舊庫升級到 SCHEMA_VERSION（新庫由 SCHEMA 直接建立）。"""
     if from_version < 2:
-        # v2：sops 加 draft_revision_id（目前草稿修訂）
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(sops)")}
-        if "draft_revision_id" not in cols:
+        _ensure_column(conn, "sops", "draft_revision_id", "INTEGER REFERENCES sop_revisions(id)")
+
+    if from_version < 3:
+        # users 擴充：審核狀態、組織、聯絡資訊、授權到期日、SOP 配額、AI 開關、收費備註
+        _ensure_column(conn, "users", "status", "TEXT NOT NULL DEFAULT 'active'")
+        _ensure_column(conn, "users", "org_name", "TEXT")
+        _ensure_column(conn, "users", "contact_info", "TEXT")
+        _ensure_column(conn, "users", "expires_at", "TEXT")
+        _ensure_column(conn, "users", "max_sops", "INTEGER")
+        _ensure_column(conn, "users", "ai_enabled", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_column(conn, "users", "billing_note", "TEXT")
+
+        # sops 擴充：建立者、全站公開旗標、最後修改人
+        _ensure_column(conn, "sops", "owner_id", "INTEGER REFERENCES users(id)")
+        _ensure_column(conn, "sops", "is_public", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "sops", "updated_by", "INTEGER REFERENCES users(id)")
+
+        # sop_steps 擴充：跨修訂追蹤 UID 與最後修改人
+        _ensure_column(conn, "sop_steps", "step_uid", "TEXT")
+        _ensure_column(conn, "sop_steps", "updated_by", "INTEGER REFERENCES users(id)")
+
+        # 舊 SOP 預設歸屬第一位 admin，舊步驟補齊穩定 step_uid
+        admin_row = conn.execute(
+            "SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1"
+        ).fetchone()
+        if admin_row:
             conn.execute(
-                "ALTER TABLE sops ADD COLUMN draft_revision_id INTEGER "
-                "REFERENCES sop_revisions(id)"
+                "UPDATE sops SET owner_id = ? WHERE owner_id IS NULL", (admin_row["id"],)
             )
+        conn.execute(
+            "UPDATE sop_steps SET step_uid = 'legacy-' || sop_id || '-' || seq WHERE step_uid IS NULL"
+        )
 
 
 def init_db(db_path: str) -> None:

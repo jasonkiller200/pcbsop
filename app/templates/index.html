@@ -26,16 +26,17 @@
   <link rel="stylesheet" href="/static/css/editor.css">
   <link rel="stylesheet" href="/static/css/checklist.css">
   <link rel="stylesheet" href="/static/css/ai-assistant.css">
+  <link rel="stylesheet" href="/static/css/admin.css">
 </head>
 <body>
   <a href="#main-content" class="skip-link" data-i18n="skipToMain">跳至主要內容</a>
 
-  <!-- 登入畫面 -->
+  <!-- 登入與自行註冊畫面 -->
   <div id="login-view" class="login-wrap hidden">
     <div class="login-toolbar">
       <button type="button" class="btn-ghost login-theme-btn js-theme-toggle" aria-pressed="false" aria-label="切換深色模式" title="切換深色模式"><span data-icon="moon" data-size="16"></span></button>
     </div>
-    <form id="login-form" class="login-card">
+    <div class="auth-card-shell">
       <div class="login-brand-head">
         <span class="login-brand-icon"><span data-icon="cpu" data-size="22"></span></span>
         <div class="login-brand-titles">
@@ -44,20 +45,59 @@
           <p class="login-sub" data-i18n="appSubtitle">PCB Drill Assembly SOP System</p>
         </div>
       </div>
-      <label for="login-username">
-        <span data-i18n="loginUsername">帳號</span>
-        <input id="login-username" autocomplete="username" required>
-      </label>
-      <div class="login-field">
-        <label for="login-password" data-i18n="loginPassword">密碼</label>
-        <div class="password-input-wrap">
-          <input id="login-password" type="password" autocomplete="current-password" required>
-          <button type="button" id="login-pw-toggle" class="pw-toggle-btn" aria-pressed="false" data-i18n-aria-label="showPassword" data-i18n-title="showPassword" aria-label="顯示密碼" title="顯示密碼"><span data-icon="eye" data-size="18"></span></button>
-        </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" id="auth-tab-login" class="auth-tab-btn active" role="tab" aria-selected="true" data-i18n="authTabLogin">帳號登入</button>
+        <button type="button" id="auth-tab-register" class="auth-tab-btn" role="tab" aria-selected="false" data-i18n="authTabRegister">申請註冊</button>
       </div>
-      <button type="submit" id="login-submit-btn" class="login-submit-btn" data-i18n="loginBtn">登入</button>
-      <p id="login-error" class="login-error hidden" role="alert"></p>
-    </form>
+
+      <form id="login-form" class="login-card">
+        <label for="login-username">
+          <span data-i18n="loginUsername">帳號</span>
+          <input id="login-username" autocomplete="username" required>
+        </label>
+        <div class="login-field">
+          <label for="login-password" data-i18n="loginPassword">密碼</label>
+          <div class="password-input-wrap">
+            <input id="login-password" type="password" autocomplete="current-password" required>
+            <button type="button" id="login-pw-toggle" class="pw-toggle-btn" aria-pressed="false" data-i18n-aria-label="showPassword" data-i18n-title="showPassword" aria-label="顯示密碼" title="顯示密碼"><span data-icon="eye" data-size="18"></span></button>
+          </div>
+        </div>
+        <button type="submit" id="login-submit-btn" class="login-submit-btn" data-i18n="loginBtn">登入</button>
+        <p id="login-error" class="login-error hidden" role="alert"></p>
+      </form>
+
+      <form id="register-form" class="login-card hidden">
+        <label for="reg-username">
+          <span data-i18n="loginUsername">帳號</span>
+          <input id="reg-username" minlength="3" autocomplete="username" required>
+        </label>
+        <label for="reg-display-name">
+          <span data-i18n="regDisplayName">姓名／顯示名稱</span>
+          <input id="reg-display-name" data-i18n-placeholder="regDisplayNamePlaceholder" placeholder="例：陳工程師" required>
+        </label>
+        <label for="reg-org-name">
+          <span data-i18n="regOrgName">公司／部門（選填）</span>
+          <input id="reg-org-name" data-i18n-placeholder="regOrgPlaceholder" placeholder="例：XX 機械 製程部">
+        </label>
+        <label for="reg-contact">
+          <span data-i18n="regContact">聯絡方式／申請備註（選填）</span>
+          <input id="reg-contact" data-i18n-placeholder="regContactPlaceholder" placeholder="例：分機 203 或 Line ID / 申請方案">
+        </label>
+        <label for="reg-password">
+          <span data-i18n="regPasswordHint">密碼（至少 6 字元）</span>
+          <input id="reg-password" type="password" minlength="6" autocomplete="new-password" required>
+        </label>
+        <button type="submit" id="reg-submit-btn" class="login-submit-btn" data-i18n="regSubmitBtn">送出註冊申請</button>
+        <p id="register-error" class="login-error hidden" role="alert"></p>
+      </form>
+
+      <div id="register-success-box" class="register-success-box hidden" role="status">
+        <div class="register-success-title"><span data-icon="checkCircle" data-size="18"></span><span data-i18n="regSuccessTitle">註冊申請已送出！</span></div>
+        <p style="margin:0;font-size:13.5px" data-i18n="regSuccessMsg">您的帳號目前為「待審核」狀態，待系統管理員核准開通後即可登入使用。</p>
+        <button type="button" id="reg-back-login-btn" class="btn-primary" data-i18n="backToLoginBtn">返回登入畫面</button>
+      </div>
+    </div>
   </div>
 
   <!-- 主畫面（M1–M4 模式掛載處） -->
@@ -77,6 +117,7 @@
         <div class="topbar-mode-nav" role="navigation">
           <button type="button" id="nav-sop-btn" class="nav-btn hidden" data-i18n="navSop">SOP 管理</button>
           <button type="button" id="nav-checklist-btn" class="nav-btn hidden" data-i18n="navChecklist">裝配執行</button>
+          <button type="button" id="nav-admin-btn" class="nav-btn hidden"><span data-i18n="navAdmin">後台管理</span><span id="nav-admin-badge" class="nav-badge hidden">0</span></button>
         </div>
         <button type="button" id="theme-toggle-btn" class="icon-console-btn js-theme-toggle" aria-pressed="false" aria-label="切換深色模式" title="切換深色模式"><span data-icon="moon" data-size="16"></span></button>
         <div id="lang-switcher" class="lang-switcher" role="group" data-i18n-aria-label="langSwitcherLabel" aria-label="介面語言切換">
@@ -87,6 +128,11 @@
         <button type="button" id="logout-btn" data-i18n="logout">登出</button>
       </div>
     </header>
+    <!-- 授權到期唯讀橫幅 -->
+    <div id="license-banner" class="license-banner hidden" role="status">
+      <span data-icon="alert" data-size="16"></span>
+      <span id="license-banner-text"></span>
+    </div>
     <!-- 離線待上傳列 -->
     <div id="outbox-bar" class="outbox-bar hidden" role="status" aria-live="polite">
       <span id="outbox-count"></span>
@@ -100,6 +146,9 @@
 
       <!-- 模式 C：裝配執行（M3） -->
       <section id="checklist-view" class="view checklist-view hidden"></section>
+
+      <!-- 管理員後台（帳號審核與付費授權 + SOP 權限矩陣） -->
+      <section id="admin-view" class="view hidden"></section>
 
       <!-- SOP 清單 -->
       <section id="sop-list-view" class="view hidden">
@@ -143,7 +192,10 @@
             <button type="button" id="print-sop-btn" class="btn-ghost"><span data-icon="printer" data-size="16"></span><span data-i18n="printSop">列印工作指示單</span></button>
             <button type="button" id="edit-sop-btn" class="btn-ghost" aria-expanded="false" aria-controls="sop-meta-form"><span data-icon="edit" data-size="15"></span><span data-i18n="editSopMetaBtn">編輯標題/機型</span></button>
             <button type="button" id="translate-all-btn" class="btn-ghost"><span data-icon="languages" data-size="15"></span><span id="translate-all-btn-label" data-i18n="translateAllBtn">全部翻譯</span></button>
+            <button type="button" id="diff-sop-btn" class="btn-ghost"><span data-icon="gitCompare" data-size="15"></span><span data-i18n="diffBtn">版本差異</span></button>
+            <button type="button" id="reset-draft-btn" class="btn-ghost hidden"><span data-icon="rotateCcw" data-size="15"></span><span data-i18n="resetDraftBtn">重置草稿</span></button>
             <button type="button" id="revisions-btn" class="btn-ghost" aria-expanded="false" aria-controls="revision-panel"><span data-icon="history" data-size="15"></span><span data-i18n="revisionsBtn">修訂歷史</span></button>
+            <button type="button" id="delete-sop-btn" class="btn-danger-ghost hidden"><span data-icon="trash" data-size="15"></span><span data-i18n="deleteSopBtn">刪除 SOP</span></button>
             <button type="button" id="publish-btn" class="btn-cta"><span data-icon="upload" data-size="15"></span><span data-i18n="publishBtn">發佈</span></button>
           </div>
         </div>

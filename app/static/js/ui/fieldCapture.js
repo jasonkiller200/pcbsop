@@ -4,16 +4,18 @@ import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { outboxAdd, outboxGetAll, syncOutbox, uuid } from "../offlineStore.js";
 import { createDictation } from "../voice.js";
-import { escapeHtml } from "./sopList.js";
+import { deleteSopWithConfirm, escapeHtml } from "./sopList.js";
 import { isStepEditorDirty, renderStepEditor, resetStepEditorDirty } from "./stepEditor.js";
 import {
   closeRevisionPanel,
   exitRevisionReadonly,
   openRevisionReadonly,
+  renderSharedPublishedReadonly,
   toggleRevisionPanel,
 } from "./revisions.js";
 import { openAiDrawer } from "./aiAssistant.js";
-import { confirmModal, promptModal } from "./modal.js";
+import { confirmModal } from "./modal.js";
+import { openDiffModal, openPublishModal } from "./publishModal.js";
 import { openPhotoAnnotator } from "./photoAnnotator.js";
 import { getLang, pickLang, t } from "./i18n.js";
 
@@ -85,6 +87,8 @@ function showView(id) {
   $("sop-detail-view").classList.add("hidden");
   const cl = $("checklist-view");
   if (cl) cl.classList.add("hidden");
+  const adm = $("admin-view");
+  if (adm) adm.classList.add("hidden");
   $(id).classList.remove("hidden");
 }
 
@@ -132,7 +136,17 @@ function renderSopHeader() {
   $("sop-detail-title").textContent = pickLang(currentSop, "title");
   const badge = $("sop-detail-badge");
   const rev = Number(currentSop.current_revision || 0);
-  if (rev > 0) {
+  const myAccess = currentSop.my_access || "owner";
+  const isSharedReadonly = myAccess === "execute";
+  const isExpired = Boolean(state.me && state.me.is_expired);
+  const aiAllowed = !state.me || state.me.ai_enabled !== false;
+  const canEdit = !isSharedReadonly && !isExpired;
+  const canDelete = !isExpired && (myAccess === "admin" || myAccess === "owner");
+
+  if (isSharedReadonly) {
+    badge.textContent = t("sopStatusPublished", { rev });
+    badge.className = "badge-static badge-published";
+  } else if (rev > 0) {
     badge.textContent = t("sopBadgePublished", { rev });
     badge.className = "badge-static badge-published";
   } else {
@@ -140,9 +154,11 @@ function renderSopHeader() {
     badge.className = "badge-static";
   }
   const secondaryTitle = getLang() === "en" ? currentSop.title_zh : currentSop.title_en;
+  const ownerInfo = currentSop.owner_name ? t("sopOwnerMeta", { name: currentSop.owner_name }) : null;
   const subParts = [
     secondaryTitle && secondaryTitle !== $("sop-detail-title").textContent ? secondaryTitle : null,
     currentSop.machine_model,
+    ownerInfo,
   ].filter(Boolean);
   $("sop-detail-sub").textContent = subParts.join(" ・ ");
 
@@ -150,6 +166,17 @@ function renderSopHeader() {
   if (transAllLabel) {
     transAllLabel.textContent = translateAllBusy ? t("translatingBtn") : t("translateAllBtn");
   }
+
+  $("edit-sop-btn")?.classList.toggle("hidden", !canEdit);
+  $("translate-all-btn")?.classList.toggle("hidden", !canEdit || !aiAllowed);
+  $("engine-status-badge")?.classList.toggle("hidden", !canEdit || !aiAllowed);
+  $("sop-ai-btn")?.classList.toggle("hidden", !aiAllowed);
+  $("diff-sop-btn")?.classList.toggle("hidden", isSharedReadonly);
+  $("reset-draft-btn")?.classList.toggle("hidden", !canEdit || rev <= 0);
+  $("revisions-btn")?.classList.toggle("hidden", isSharedReadonly);
+  $("delete-sop-btn")?.classList.toggle("hidden", !canDelete);
+  $("publish-btn")?.classList.toggle("hidden", !canEdit);
+  $("capture-form")?.classList.toggle("hidden", !canEdit);
 }
 
 async function checkEngineStatus() {
@@ -211,7 +238,27 @@ async function selectStep(stepId, { fromUserClick = false } = {}) {
   }
 }
 
-export async function openSop(id, { preserveSeq = null } = {}) {
+export async function openSop(id, { preserveSeq = null, sopSummary = null } = {}) {
+  if (sopSummary && sopSummary.my_access === "execute") {
+    const pub = await api(`/api/sops/${id}/published`);
+    currentSop = {
+      ...pub.sop,
+      owner_name: sopSummary.owner_name || pub.sop?.owner_name,
+      current_revision: pub.revision,
+      my_access: "execute",
+    };
+    state.currentSop = currentSop;
+    state.steps = [];
+    state.selectedStepId = null;
+    state.viewingRevision = pub.revision;
+    closeRevisionPanel();
+    $("sop-meta-form").classList.add("hidden");
+    renderSopHeader();
+    renderSharedPublishedReadonly(pub, { onOpenLightbox: openLightbox, showToast });
+    showView("sop-detail-view");
+    return;
+  }
+
   const data = await api(`/api/sops/${id}`);
   currentSop = data.sop;
   state.currentSop = data.sop;
@@ -251,7 +298,9 @@ export async function openSop(id, { preserveSeq = null } = {}) {
 
   showView("sop-detail-view");
   if (!dictation) initVoice();
-  checkEngineStatus();
+  if (!state.me || state.me.ai_enabled !== false) {
+    checkEngineStatus();
+  }
 }
 
 async function applyReorder(fromId, toId) {
@@ -491,18 +540,13 @@ $("sop-meta-form").addEventListener("submit", async (e) => {
   }
 });
 
-// 發佈
+// 發佈（Git 風格差異預覽 + AI 自動產生修訂說明）
 $("publish-btn").addEventListener("click", async () => {
   if (!currentSop) return;
-  const note = await promptModal({
-    title: t("publishBtn"),
-    message: t("publishPrompt"),
-    placeholder: t("publishNotePlaceholder"),
-    defaultValue: "",
-    confirmText: t("publishBtn"),
-    cancelText: t("cancel"),
-  });
-  if (note === null) return; // 使用者取消
+  const okDirty = await confirmDiscardIfDirty();
+  if (!okDirty) return;
+  const note = await openPublishModal(currentSop, { showToast });
+  if (note === null) return;
   const btn = $("publish-btn");
   const activeStep = (state.steps || []).find((s) => s.id === state.selectedStepId);
   const activeSeq = activeStep ? activeStep.seq : null;
@@ -521,6 +565,60 @@ $("publish-btn").addEventListener("click", async () => {
   }
 });
 
+// 版本差異（Diff）
+const diffSopBtn = $("diff-sop-btn");
+if (diffSopBtn) {
+  diffSopBtn.addEventListener("click", () => {
+    if (!currentSop) return;
+    openDiffModal(currentSop, { showToast });
+  });
+}
+
+// 重置草稿（捨棄未發佈修改，還原為目前正式版 current_revision）
+const resetDraftBtn = $("reset-draft-btn");
+if (resetDraftBtn) {
+  resetDraftBtn.addEventListener("click", async () => {
+    if (!currentSop || Number(currentSop.current_revision || 0) <= 0) return;
+    const rev = Number(currentSop.current_revision);
+    const ok = await confirmModal({
+      title: t("resetDraftConfirmTitle"),
+      message: t("resetDraftConfirmMsg", { rev }),
+      confirmText: t("resetDraftBtn"),
+      cancelText: t("cancel"),
+      danger: true,
+    });
+    if (!ok) return;
+    resetDraftBtn.disabled = true;
+    try {
+      resetStepEditorDirty();
+      await api(`/api/sops/${currentSop.id}/draft/restore`, {
+        method: "POST",
+        body: { revision: rev },
+      });
+      await openSop(currentSop.id);
+      showToast(t("draftResetToast", { rev }));
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      resetDraftBtn.disabled = false;
+    }
+  });
+}
+
+// 刪除整份 SOP（含歷史工單兩段式防呆）
+const deleteSopBtn = $("delete-sop-btn");
+if (deleteSopBtn) {
+  deleteSopBtn.addEventListener("click", async () => {
+    if (!currentSop) return;
+    await deleteSopWithConfirm(currentSop, {
+      showToast,
+      onDeleted: () => {
+        showList();
+      },
+    });
+  });
+}
+
 // 修訂歷史
 $("revisions-btn").addEventListener("click", () => {
   if (!currentSop) return;
@@ -529,6 +627,10 @@ $("revisions-btn").addEventListener("click", () => {
       state.viewingRevision = rev;
       openRevisionReadonly(currentSop.id, rev, {
         onBackToDraft: () => { state.viewingRevision = null; },
+        onRestoredDraft: () => {
+          state.viewingRevision = null;
+          return openSop(currentSop.id);
+        },
         onOpenLightbox: openLightbox,
         showToast,
       });

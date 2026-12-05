@@ -77,6 +77,20 @@ function initInstallButton() {
   });
 }
 
+export async function clearApiCache() {
+  if (typeof window === "undefined" || !("caches" in window)) return;
+  try {
+    const keys = await window.caches.keys();
+    await Promise.all(
+      keys
+        .filter((k) => k.startsWith("pcbsop-data-"))
+        .map((k) => window.caches.delete(k))
+    );
+  } catch {
+    // 忽略快取清除錯誤
+  }
+}
+
 export function updateOfflineBadge() {
   const badge = document.getElementById("offline-badge");
   const online = typeof navigator !== "undefined" ? navigator.onLine : true;
