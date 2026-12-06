@@ -280,6 +280,9 @@ export const I18N = {
     // AI 助手
     aiAssistant: "AI 助手",
     aiClose: "關閉",
+    aiResetPos: "重置視窗位置與大小",
+    aiDragHint: "拖曳移動視窗，雙擊重置位置",
+    aiExpandSheet: "切換展開／收合高度",
     aiClearChat: "清空對話",
     aiClearConfirmTitle: "清空 AI 對話紀錄",
     aiClearConfirmMsg: "確定要清除這份 SOP 的所有歷史對話嗎？",
@@ -877,6 +880,9 @@ export const I18N = {
     // AI Assistant
     aiAssistant: "AI Assistant",
     aiClose: "Close",
+    aiResetPos: "Reset window position & size",
+    aiDragHint: "Drag to move, double-click to reset",
+    aiExpandSheet: "Toggle full height",
     aiClearChat: "Clear Chat",
     aiClearConfirmTitle: "Clear AI Chat History",
     aiClearConfirmMsg: "Clear all saved conversation messages for this SOP?",
