@@ -132,8 +132,19 @@ RELEASE_NOTE_SYSTEM_PROMPT = (
     "撰寫準則：\n"
     "1. 長度控制在 1～2 句話（約 25～90 字），直接描述核心變更，不加多餘客套話或項目符號。\n"
     "2. 若為初版（base_revision = 0），簡述本 SOP 建立涵蓋的裝配範圍與總步驟數。\n"
-    "3. 若有修改扭力、規格、公差、安全警告、自檢項目或新增/刪除步驟，務必精確點出步驟名稱與關鍵數值異動。\n"
+    "3. 若有修改扭力、規格、公差、安全警告、自檢項目（含新增/刪除/容差上下限/中英文名稱）或新增/刪除步驟，務必精確點出步驟名稱與關鍵數值異動。\n"
     '僅輸出合法 JSON 物件：{"note": "..."}'
+)
+
+CHECK_ITEMS_TRANSLATE_SYSTEM_PROMPT = (
+    "你是精密機械與 PCB 鑽孔機裝配 SOP 的專業繁中→英文檢驗表翻譯專家。\n"
+    "任務：將整張步驟自檢項目的中文名稱（label_zh）翻譯為精簡、專業、道地的國際工程英文檢驗項名稱（label_en）。\n"
+    "翻譯準則：\n"
+    "1. 先消化現場口語或台式機械行話（例：打錶、偏擺、止付、華司、1條=0.01 mm），再輸出簡潔英文檢驗標題（如 Hole diameter, Spindle runout, Visual inspection, Torque verification）。\n"
+    "2. 參考每個項目的 type、unit、min_value、max_value 與 context.glossary_zh_to_en，確保術語精準且與整份 SOP 譯名一致。\n"
+    "3. 嚴格保留所有料號、螺絲規格（如 M4、M6）、數值與單位，不可遺漏或竄改。\n"
+    "4. 輸出的 check_labels_en 陣列元素數量與順序必須與輸入 check_items 完全一致。\n"
+    '僅輸出合法 JSON 物件：{"check_labels_en": ["..."]}'
 )
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
@@ -498,6 +509,144 @@ def translate_step(step_id):
     return jsonify(updated)
 
 
+def _clean_check_items_payload(raw_items: list) -> list:
+    """驗證並正規化前端傳入的整張自檢項目表。"""
+    if not isinstance(raw_items, list):
+        raise ValueError("items 須為陣列")
+    cleaned = []
+    for raw in raw_items:
+        if not isinstance(raw, dict):
+            raise ValueError("自檢項目格式錯誤")
+        label_zh = str(raw.get("label_zh", "")).strip()
+        if not label_zh:
+            raise ValueError("自檢項目中文名稱不可為空")
+        item_type = raw.get("type")
+        if item_type not in sop_model.VALID_CHECK_ITEM_TYPES:
+            raise ValueError(f"不支援的自檢項目類型：{item_type}")
+        label_en_raw = raw.get("label_en")
+        label_en = None if label_en_raw is None else (str(label_en_raw).strip() or None)
+        unit_raw = raw.get("unit")
+        unit = None if unit_raw is None else (str(unit_raw).strip() or None)
+        min_v = raw.get("min_value")
+        max_v = raw.get("max_value")
+        for field_name, val in (("min_value", min_v), ("max_value", max_v)):
+            if val is not None and val != "":
+                if isinstance(val, bool):
+                    raise ValueError(f"{field_name} 須為數值")
+                try:
+                    float(val)
+                except (TypeError, ValueError):
+                    raise ValueError(f"{field_name} 須為數值")
+        min_value = None if (min_v is None or min_v == "") else float(min_v)
+        max_value = None if (max_v is None or max_v == "") else float(max_v)
+        required = 1 if "required" not in raw else (1 if bool(raw["required"]) else 0)
+        cleaned.append({
+            "label_zh": label_zh,
+            "label_en": label_en,
+            "type": item_type,
+            "unit": unit,
+            "min_value": min_value,
+            "max_value": max_value,
+            "required": required,
+        })
+    return cleaned
+
+
+def translate_check_items_record(
+    db_path: str, step: dict, items: list = None, user_id: int = None
+) -> list:
+    """使用 AI 一鍵翻譯整張自檢項目表（支援帶入未儲存的 items 一併翻譯並儲存）。"""
+    if items is not None:
+        target_items = _clean_check_items_payload(items)
+    else:
+        target_items = list(step.get("check_items") or [])
+
+    if not target_items:
+        raise ValueError("此步驟尚無自檢項目可翻譯")
+
+    sop, ctx = _build_sop_context(db_path, step)
+    check_texts = " ".join((ci.get("label_zh") or "") for ci in target_items)
+    ctx["glossary_zh_to_en"] = _match_glossary(
+        sop.get("title_zh") if sop else "",
+        step.get("title_zh") or "",
+        step.get("tool") or "",
+        step.get("spec") or "",
+        check_texts,
+    )
+
+    user_obj = {
+        "step_title_zh": step.get("title_zh") or "",
+        "step_title_en": step.get("title_en") or "",
+        "check_items": [
+            {
+                "label_zh": ci["label_zh"],
+                "type": ci.get("type") or "bool",
+                "unit": ci.get("unit") or "",
+                "min_value": ci.get("min_value"),
+                "max_value": ci.get("max_value"),
+            }
+            for ci in target_items
+        ],
+        "context": ctx,
+    }
+
+    payload = {
+        "model": config.TRANSLATION_MODEL,
+        "temperature": 0.1,
+        "reasoning_effort": getattr(config, "TRANSLATION_REASONING_EFFORT", "low"),
+        "messages": [
+            {"role": "system", "content": CHECK_ITEMS_TRANSLATE_SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps(user_obj, ensure_ascii=False)},
+        ],
+    }
+
+    raw_text = call_llm(payload, timeout=config.TRANSLATION_TIMEOUT)
+    try:
+        parsed = _extract_json_object(raw_text)
+    except ValueError as e:
+        raise RuntimeError(str(e)) from e
+    if not isinstance(parsed, dict):
+        raise RuntimeError("翻譯輸出非 JSON 物件")
+
+    labels_en = parsed.get("check_labels_en")
+    if not isinstance(labels_en, list) or len(labels_en) != len(target_items):
+        raise RuntimeError("check_labels_en 長度與自檢項目不符")
+    if any(not isinstance(lbl, str) or not lbl.strip() for lbl in labels_en):
+        raise RuntimeError("check_labels_en 內容須為非空字串")
+
+    if items is not None:
+        for ci, lbl in zip(target_items, labels_en):
+            ci["label_en"] = lbl.strip()
+        return sop_model.replace_check_items(db_path, step["id"], target_items, user_id=user_id)
+
+    check_updates = [(ci["id"], lbl.strip()) for ci, lbl in zip(target_items, labels_en)]
+    sop_model.apply_step_translation(
+        db_path, step["id"], None, None, None, check_updates, user_id=user_id
+    )
+    updated_step = sop_model.get_step(db_path, step["id"])
+    return updated_step.get("check_items") or []
+
+
+@bp.post("/api/steps/<int:step_id>/check-items/translate")
+@login_required
+def translate_check_items(step_id):
+    """AI 一鍵翻譯整張自檢項目表（可帶入未儲存的 items 一併翻譯並儲存）。"""
+    step, err = _check_ai_edit_step(step_id)
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    raw_items = data.get("items") if "items" in data else None
+    try:
+        saved = translate_check_items_record(
+            _db(), step, items=raw_items, user_id=g.user["id"]
+        )
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    except Exception as e:
+        return jsonify(error=f"自檢表翻譯失敗：{e}", status="pending"), 503
+    return jsonify(items=saved)
+
+
 @bp.post("/api/sops/<int:sop_id>/translate-all")
 @login_required
 def translate_all(sop_id):
@@ -558,6 +707,14 @@ def generate_ai_release_note(sop_id):
             "reordered": s["reordered"],
             "photo_changed": s["photo_changed"],
             "check_items_changed": s["check_items_changed"],
+            "check_item_changes": [
+                {
+                    "status": cc["status"],
+                    "before": (cc.get("before") or "")[:140],
+                    "after": (cc.get("after") or "")[:140],
+                }
+                for cc in (s.get("check_item_changes") or [])[:20]
+            ],
             "fields": [
                 {
                     "field": fc["field"],

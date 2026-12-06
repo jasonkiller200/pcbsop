@@ -943,19 +943,111 @@ def restore_draft_from_revision(db_path: str, sop_id: int, revision: int, user_i
 
 # ==================== 類 Git 結構化差異比對（Diff） ====================
 
+def _format_ci_item(ci: dict) -> str:
+    label_zh = (ci.get("label_zh") or "").strip()
+    label_en = (ci.get("label_en") or "").strip()
+    label = f"{label_zh} / {label_en}" if label_en else label_zh
+    tol = ""
+    if ci.get("min_value") is not None or ci.get("max_value") is not None:
+        lo = "" if ci.get("min_value") is None else str(ci["min_value"])
+        hi = "" if ci.get("max_value") is None else str(ci["max_value"])
+        tol = f" [{lo}~{hi}{(' ' + ci['unit']) if ci.get('unit') else ''}]"
+    elif ci.get("unit"):
+        tol = f" [{ci['unit']}]"
+    req = "*" if ci.get("required") else ""
+    return f"{label}{req} ({ci.get('type', 'bool')}){tol}"
+
+
 def _format_ci_summary(items: list) -> list:
-    out = []
-    for ci in items or []:
-        tol = ""
-        if ci.get("min_value") is not None or ci.get("max_value") is not None:
-            lo = "" if ci.get("min_value") is None else str(ci["min_value"])
-            hi = "" if ci.get("max_value") is None else str(ci["max_value"])
-            tol = f" [{lo}~{hi}{(' ' + ci['unit']) if ci.get('unit') else ''}]"
-        elif ci.get("unit"):
-            tol = f" [{ci['unit']}]"
-        req = "*" if ci.get("required") else ""
-        out.append(f"{ci.get('label_zh', '')}{req} ({ci.get('type', 'bool')}){tol}")
-    return out
+    return [_format_ci_item(ci) for ci in (items or [])]
+
+
+def _compute_check_item_changes(old_items: list, new_items: list) -> list:
+    """比對單一步驟前後兩版自檢項目清單，回傳結構化差異列表。"""
+    old_list = list(old_items or [])
+    new_list = list(new_items or [])
+    old_fmts = [_format_ci_item(ci) for ci in old_list]
+    new_fmts = [_format_ci_item(ci) for ci in new_list]
+    if old_fmts == new_fmts:
+        return []
+
+    matched_old = set()
+    matched_new = set()
+    changes = []
+
+    # 第一輪：依相同中文名稱配對（保留順序）
+    for ni, nci in enumerate(new_list):
+        n_zh = (nci.get("label_zh") or "").strip()
+        for oi, oci in enumerate(old_list):
+            if oi in matched_old:
+                continue
+            if (oci.get("label_zh") or "").strip() == n_zh:
+                matched_old.add(oi)
+                matched_new.add(ni)
+                if old_fmts[oi] != new_fmts[ni]:
+                    changes.append({
+                        "status": "modified",
+                        "seq": nci.get("seq", ni + 1),
+                        "label": n_zh,
+                        "before": old_fmts[oi],
+                        "after": new_fmts[ni],
+                    })
+                break
+
+    # 第二輪：剩餘未配對者，若非空英文名稱相同則視為修改（例：改寫中文名稱但保留原英文項）
+    for ni, nci in enumerate(new_list):
+        if ni in matched_new:
+            continue
+        n_en = (nci.get("label_en") or "").strip()
+        if not n_en:
+            continue
+        for oi, oci in enumerate(old_list):
+            if oi in matched_old:
+                continue
+            if (oci.get("label_en") or "").strip() == n_en:
+                matched_old.add(oi)
+                matched_new.add(ni)
+                if old_fmts[oi] != new_fmts[ni]:
+                    changes.append({
+                        "status": "modified",
+                        "seq": nci.get("seq", ni + 1),
+                        "label": (nci.get("label_zh") or "").strip(),
+                        "before": old_fmts[oi],
+                        "after": new_fmts[ni],
+                    })
+                break
+
+    # 第三輪：其餘未配對的新項目為新增、舊項目為刪除
+    for ni, nci in enumerate(new_list):
+        if ni not in matched_new:
+            changes.append({
+                "status": "added",
+                "seq": nci.get("seq", ni + 1),
+                "label": (nci.get("label_zh") or "").strip(),
+                "before": "",
+                "after": new_fmts[ni],
+            })
+    for oi, oci in enumerate(old_list):
+        if oi not in matched_old:
+            changes.append({
+                "status": "deleted",
+                "seq": oci.get("seq", oi + 1),
+                "label": (oci.get("label_zh") or "").strip(),
+                "before": old_fmts[oi],
+                "after": "",
+            })
+
+    # 若內容皆相同但僅順序調整，明確標示順序異動
+    if not changes and old_fmts != new_fmts:
+        changes.append({
+            "status": "modified",
+            "seq": 1,
+            "label": "順序調整",
+            "before": " → ".join(old_fmts),
+            "after": " → ".join(new_fmts),
+        })
+
+    return changes
 
 
 def _load_steps_for_target(conn, sop_row, target) -> tuple:
@@ -1047,6 +1139,16 @@ def compute_sop_diff(db_path: str, sop_id: int, base=None, target="draft") -> di
                         })
                 p_new = ts.get("photo_names") or []
                 ci_new = ts.get("check_items") or []
+                add_ci_changes = [
+                    {
+                        "status": "added",
+                        "seq": ci.get("seq", idx + 1),
+                        "label": (ci.get("label_zh") or "").strip(),
+                        "before": "",
+                        "after": _format_ci_item(ci),
+                    }
+                    for idx, ci in enumerate(ci_new)
+                ]
                 step_diffs.append({
                     "status": "added",
                     "step_uid": ts.get("step_uid"),
@@ -1060,6 +1162,7 @@ def compute_sop_diff(db_path: str, sop_id: int, base=None, target="draft") -> di
                     "check_items_changed": len(ci_new) > 0,
                     "check_count_before": 0,
                     "check_count_after": len(ci_new),
+                    "check_item_changes": add_ci_changes,
                     "field_changes": add_fields,
                 })
                 continue
@@ -1084,9 +1187,8 @@ def compute_sop_diff(db_path: str, sop_id: int, base=None, target="draft") -> di
             p_new = ts.get("photo_names") or []
             photo_changed = p_old != p_new
 
-            ci_old = _format_ci_summary(bs.get("check_items"))
-            ci_new = _format_ci_summary(ts.get("check_items"))
-            check_changed = ci_old != ci_new
+            ci_changes = _compute_check_item_changes(bs.get("check_items"), ts.get("check_items"))
+            check_changed = bool(ci_changes)
 
             is_mod = bool(field_changes or reordered or photo_changed or check_changed)
             st_status = "modified" if is_mod else "unchanged"
@@ -1105,6 +1207,7 @@ def compute_sop_diff(db_path: str, sop_id: int, base=None, target="draft") -> di
                 "check_items_changed": check_changed,
                 "check_count_before": len(bs.get("check_items") or []),
                 "check_count_after": len(ts.get("check_items") or []),
+                "check_item_changes": ci_changes,
                 "field_changes": field_changes,
             })
 
@@ -1122,6 +1225,16 @@ def compute_sop_diff(db_path: str, sop_id: int, base=None, target="draft") -> di
                         "before": bs.get("content_zh").strip(),
                         "after": "",
                     })
+                del_ci_changes = [
+                    {
+                        "status": "deleted",
+                        "seq": ci.get("seq", idx + 1),
+                        "label": (ci.get("label_zh") or "").strip(),
+                        "before": _format_ci_item(ci),
+                        "after": "",
+                    }
+                    for idx, ci in enumerate(ci_old)
+                ]
                 step_diffs.append({
                     "status": "deleted",
                     "step_uid": bs.get("step_uid"),
@@ -1132,9 +1245,10 @@ def compute_sop_diff(db_path: str, sop_id: int, base=None, target="draft") -> di
                     "photo_changed": False,
                     "photo_count_before": len(p_old),
                     "photo_count_after": 0,
-                    "check_items_changed": False,
+                    "check_items_changed": len(ci_old) > 0,
                     "check_count_before": len(ci_old),
                     "check_count_after": 0,
+                    "check_item_changes": del_ci_changes,
                     "field_changes": del_fields,
                 })
 

@@ -755,4 +755,72 @@ def test_polish_step_auto_extract_and_polish_translate_pipeline(client, monkeypa
     assert body["warnings_en"] == "Do not strike the bearing directly with a hammer."
 
 
+def test_translate_check_items_bulk_with_and_without_unsaved_items(client, monkeypatch):
+    _login(client)
+    _, steps = _create_sop_with_steps(client, ("量測主軸偏擺",))
+    sid = steps[0]["id"]
+
+    # 尚無任何自檢項目時 → 400
+    r_empty = client.post(f"/api/steps/{sid}/check-items/translate", json={})
+    assert r_empty.status_code == 400
+
+    captured = []
+
+    def fake_llm(payload, timeout=None):
+        user_obj = json.loads(payload["messages"][1]["content"])
+        captured.append(user_obj)
+        assert user_obj["context"]["glossary_zh_to_en"].get("偏擺") == "runout"
+        return json.dumps(
+            {
+                "check_labels_en": [
+                    "Spindle runout",
+                    "Visual scratch inspection",
+                    "Torque verification",
+                ]
+            },
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(tc, "call_llm", fake_llm)
+
+    # 直接帶入尚未儲存的整張自檢表，一次完成翻譯並寫入 DB
+    unsaved_items = [
+        {"label_zh": "主軸偏擺量測", "type": "number", "unit": "mm", "min_value": 0, "max_value": 0.01, "required": 1},
+        {"label_zh": "外觀無刮傷", "type": "bool", "required": 1},
+        {"label_zh": "扭力確認", "type": "number", "unit": "N·m", "min_value": 10, "max_value": 12, "required": 1},
+    ]
+    r = client.post(f"/api/steps/{sid}/check-items/translate", json={"items": unsaved_items})
+    assert r.status_code == 200
+    saved = r.get_json()["items"]
+    assert len(saved) == 3
+    assert [it["label_en"] for it in saved] == [
+        "Spindle runout",
+        "Visual scratch inspection",
+        "Torque verification",
+    ]
+    assert saved[0]["max_value"] == pytest.approx(0.01)
+
+    # 不帶 items 則直接翻譯 DB 既有檢查表
+    r2 = client.post(f"/api/steps/{sid}/check-items/translate", json={})
+    assert r2.status_code == 200
+    assert len(r2.get_json()["items"]) == 3
+
+    # LLM 回傳長度不符 → 503 pending，且不破壞既有 DB 資料
+    monkeypatch.setattr(
+        tc,
+        "call_llm",
+        lambda payload, timeout=None: json.dumps({"check_labels_en": ["Only one"]}),
+    )
+    r_bad = client.post(f"/api/steps/{sid}/check-items/translate", json={})
+    assert r_bad.status_code == 503
+    assert r_bad.get_json()["status"] == "pending"
+    after = client.get(f"/api/sops/{steps[0]['sop_id']}").get_json()["steps"][0]["check_items"]
+    assert [it["label_en"] for it in after] == [
+        "Spindle runout",
+        "Visual scratch inspection",
+        "Torque verification",
+    ]
+
+
+
 

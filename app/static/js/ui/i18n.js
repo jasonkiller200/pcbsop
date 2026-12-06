@@ -242,9 +242,14 @@ export const I18N = {
     checkDeleteRowTitle: "刪除此項",
     addCheckItemBtn: "＋ 新增項目",
     saveCheckItemsBtn: "儲存自檢項目",
+    translateCheckItemsBtn: "AI 一鍵翻譯檢查表",
+    translatingCheckItemsBtn: "翻譯檢查表中…",
+    checkItemsEmptyForTranslate: "請先新增至少一項自檢項目",
     checkItemLabelRequired: "第 {row} 列自檢項目的中文名稱不可為空",
     checkItemsSavedToast: "已儲存 {count} 項自檢項目",
     checkItemsSaveFailedToast: "儲存自檢項目失敗：{msg}",
+    checkItemsTranslatedToast: "已完成 {count} 項自檢項目英文翻譯並儲存",
+    checkItemsTranslateFailedToast: "自檢項目翻譯失敗：{msg}",
 
     // 修訂歷史與唯讀檢視（模式 B）
     revisionsLoading: "載入修訂歷史中…",
@@ -455,6 +460,10 @@ export const I18N = {
     diffField_tool: "工具",
     diffField_spec: "規格／扭力",
     diffField_duration_min: "預估時間(分)",
+    diffField_check_items: "自檢項目",
+    diffCheckStatus_added: "新增",
+    diffCheckStatus_modified: "修改",
+    diffCheckStatus_deleted: "刪除",
 
     // 管理員後台（帳號審核、線外付費授權與 SOP 權限矩陣）
     adminTabUsers: "帳號審核與付費授權",
@@ -803,9 +812,14 @@ export const I18N = {
     checkDeleteRowTitle: "Delete item",
     addCheckItemBtn: "+ Add Item",
     saveCheckItemsBtn: "Save Check Items",
+    translateCheckItemsBtn: "AI Translate Checklist",
+    translatingCheckItemsBtn: "Translating checklist…",
+    checkItemsEmptyForTranslate: "Add at least one self-check item first",
     checkItemLabelRequired: "Row {row}: Chinese label is required",
     checkItemsSavedToast: "Saved {count} check item(s)",
     checkItemsSaveFailedToast: "Failed to save check items: {msg}",
+    checkItemsTranslatedToast: "Translated and saved {count} check item(s)",
+    checkItemsTranslateFailedToast: "Checklist translation failed: {msg}",
 
     // Revisions & Readonly View (Mode B)
     revisionsLoading: "Loading revision history…",
@@ -1016,6 +1030,10 @@ export const I18N = {
     diffField_tool: "Tool",
     diffField_spec: "Spec / Torque",
     diffField_duration_min: "Duration (min)",
+    diffField_check_items: "Self-Check Items",
+    diffCheckStatus_added: "Added",
+    diffCheckStatus_modified: "Modified",
+    diffCheckStatus_deleted: "Deleted",
 
     // Admin Console (User Approval, Offline Paid Licensing & SOP Permissions)
     adminTabUsers: "Users & Paid Licenses",

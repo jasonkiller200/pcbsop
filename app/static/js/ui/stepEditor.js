@@ -406,6 +406,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       </div>
       <div class="check-items-foot">
         <button type="button" id="ci-add-btn" class="btn-ghost">${escapeHtml(t("addCheckItemBtn"))}</button>
+        <button type="button" id="ci-translate-btn" class="btn-accent-soft">${icon("languages", 15)}<span id="ci-translate-label">${escapeHtml(t("translateCheckItemsBtn"))}</span></button>
         <button type="button" id="ci-save-btn" class="btn-primary">${escapeHtml(t("saveCheckItemsBtn"))}</button>
       </div>
     </div>
@@ -441,6 +442,8 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
   const polishTransBtn = pane.querySelector("#ed-polish-translate-btn");
   const promptTransBtn = pane.querySelector("#ed-translate-btn");
   const directTransBtn = pane.querySelector("#ed-translate-direct-btn");
+  const ciTranslateBtn = pane.querySelector("#ci-translate-btn");
+  const ciTranslateLabel = pane.querySelector("#ci-translate-label");
   const transStatus = pane.querySelector("#ed-translate-status");
   const transBadge = pane.querySelector("#ed-trans-badge");
   const auditEl = pane.querySelector("#ed-audit-meta");
@@ -448,7 +451,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
   const isExpired = Boolean(state.me && state.me.is_expired);
 
   if (!aiAllowed) {
-    [polishBtn, polishTransBtn, promptTransBtn, directTransBtn].forEach((b) => {
+    [polishBtn, polishTransBtn, promptTransBtn, directTransBtn, ciTranslateBtn].forEach((b) => {
       if (!b) return;
       b.disabled = true;
       b.title = t("aiDisabledHint");
@@ -458,6 +461,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     saveBtn.disabled = true;
     const ciBtn = pane.querySelector("#ci-save-btn");
     if (ciBtn) ciBtn.disabled = true;
+    if (ciTranslateBtn) ciTranslateBtn.disabled = true;
   }
 
   function setAiActionBusy(busy) {
@@ -466,6 +470,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     polishTransBtn.disabled = busy || !aiAllowed || isExpired;
     promptTransBtn.disabled = busy || !aiAllowed || isExpired;
     directTransBtn.disabled = busy || !aiAllowed || isExpired;
+    if (ciTranslateBtn) ciTranslateBtn.disabled = busy || !aiAllowed || isExpired;
   }
 
   async function runPolish(alsoTranslate = false) {
@@ -640,7 +645,8 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
   resetStepEditorDirty();
 
   const ciSaveBtn = pane.querySelector("#ci-save-btn");
-  ciSaveBtn.addEventListener("click", async () => {
+
+  function collectCheckItemsFromTable() {
     const rows = Array.from(tbody.querySelectorAll("tr.check-item-row"));
     const items = [];
     for (let i = 0; i < rows.length; i++) {
@@ -649,7 +655,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       if (!labelZh) {
         if (showToast) showToast(t("checkItemLabelRequired", { row: i + 1 }), true);
         tr.querySelector(".ci-label-zh").focus();
-        return;
+        return null;
       }
       const minStr = tr.querySelector(".ci-min").value.trim();
       const maxStr = tr.querySelector(".ci-max").value.trim();
@@ -663,6 +669,62 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
         required: tr.querySelector(".ci-req").checked ? 1 : 0,
       });
     }
+    return items;
+  }
+
+  function syncCheckRowsDirtySnapshot() {
+    if (!cleanSnapshot) {
+      resetStepEditorDirty();
+      return;
+    }
+    try {
+      const prev = JSON.parse(cleanSnapshot);
+      const cur = JSON.parse(serializeEditorState(pane));
+      if (prev && cur) {
+        prev.rows = cur.rows;
+        cleanSnapshot = JSON.stringify(prev);
+      }
+    } catch {
+      resetStepEditorDirty();
+    }
+    updateDirtyIndicator(pane);
+  }
+
+  if (ciTranslateBtn) {
+    ciTranslateBtn.addEventListener("click", async () => {
+      const items = collectCheckItemsFromTable();
+      if (items === null) return;
+      if (!items.length) {
+        if (showToast) showToast(t("checkItemsEmptyForTranslate"), true);
+        return;
+      }
+      setAiActionBusy(true);
+      ciSaveBtn.disabled = true;
+      if (ciTranslateLabel) ciTranslateLabel.textContent = t("translatingCheckItemsBtn");
+      try {
+        const res = await api(`/api/steps/${step.id}/check-items/translate`, {
+          method: "POST",
+          body: { items },
+        });
+        step.check_items = res.items || [];
+        tbody.innerHTML = step.check_items.map((ci) => buildCheckRowHtml(ci)).join("");
+        tbody.querySelectorAll("tr").forEach(wireRowDelete);
+        if (onStepUpdated) onStepUpdated(step);
+        syncCheckRowsDirtySnapshot();
+        if (showToast) showToast(t("checkItemsTranslatedToast", { count: step.check_items.length }));
+      } catch (err) {
+        if (showToast) showToast(t("checkItemsTranslateFailedToast", { msg: err.message }), true);
+      } finally {
+        setAiActionBusy(false);
+        ciSaveBtn.disabled = isExpired;
+        if (ciTranslateLabel) ciTranslateLabel.textContent = t("translateCheckItemsBtn");
+      }
+    });
+  }
+
+  ciSaveBtn.addEventListener("click", async () => {
+    const items = collectCheckItemsFromTable();
+    if (items === null) return;
     ciSaveBtn.disabled = true;
     try {
       const res = await api(`/api/steps/${step.id}/check-items`, {
@@ -671,12 +733,12 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       });
       step.check_items = res.items || [];
       if (onStepUpdated) onStepUpdated(step);
-      resetStepEditorDirty();
+      syncCheckRowsDirtySnapshot();
       if (showToast) showToast(t("checkItemsSavedToast", { count: step.check_items.length }));
     } catch (err) {
       if (showToast) showToast(t("checkItemsSaveFailedToast", { msg: err.message }), true);
     } finally {
-      ciSaveBtn.disabled = false;
+      ciSaveBtn.disabled = isExpired;
     }
   });
 }

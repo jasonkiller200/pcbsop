@@ -150,6 +150,26 @@ function renderDiffBodyHtml(diff) {
         })
         .join("");
 
+      const checkChanges = st.check_item_changes || [];
+      const checkChangesHtml = checkChanges.length
+        ? `
+            <div class="diff-field-item">
+              <div class="diff-field-name">${escapeHtml(t("diffField_check_items"))}</div>
+              ${checkChanges
+                .map((cc) => {
+                  const statusTag = t(`diffCheckStatus_${cc.status || "modified"}`);
+                  return `
+                    ${cc.before ? `<div class="diff-line-before">− [${escapeHtml(statusTag)}] ${escapeHtml(cc.before)}</div>` : ""}
+                    ${cc.after ? `<div class="diff-line-after">＋ [${escapeHtml(statusTag)}] ${escapeHtml(cc.after)}</div>` : ""}
+                  `;
+                })
+                .join("")}
+            </div>
+          `
+        : "";
+
+      const allDiffDetailsHtml = fieldsHtml + checkChangesHtml;
+
       return `
         <div class="diff-step-card ${stCls}">
           <div class="diff-step-head">
@@ -158,7 +178,7 @@ function renderDiffBodyHtml(diff) {
             <span class="diff-pill ${tagPillCls}">${escapeHtml(tagText)}</span>
             ${extraBadges.join("")}
           </div>
-          ${fieldsHtml ? `<div class="diff-field-list">${fieldsHtml}</div>` : ""}
+          ${allDiffDetailsHtml ? `<div class="diff-field-list">${allDiffDetailsHtml}</div>` : ""}
         </div>
       `;
     })

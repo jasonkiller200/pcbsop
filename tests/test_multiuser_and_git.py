@@ -150,6 +150,7 @@ def test_paid_license_quotas_and_expired_grace_readonly(client):
     for path in (
         f"/api/steps/{st['id']}/polish",
         f"/api/steps/{st['id']}/translate",
+        f"/api/steps/{st['id']}/check-items/translate",
         f"/api/sops/{sop_id}/translate-all",
         f"/api/sops/{sop_id}/ai-release-note",
     ):
@@ -447,3 +448,80 @@ def test_git_structured_diff_ai_release_note_and_draft_restore(client, monkeypat
     rb_steps = r_rollback_v1.get_json()["steps"]
     assert [s["title_zh"] for s in rb_steps] == ["安裝底座", "安裝舊護蓋"]
     assert rb_steps[0]["spec"] == "10 N·m"
+
+
+def test_diff_and_ai_release_note_include_check_item_details(client, monkeypatch):
+    _login(client)
+    sop = client.post("/api/sops", json={"title_zh": "自檢表差異測試 SOP", "machine_model": "PD-500"}).get_json()
+    sop_id = sop["id"]
+    s1 = client.post(
+        f"/api/sops/{sop_id}/steps",
+        data={"title": "主軸組裝", "content": "依序安裝"},
+        content_type="multipart/form-data",
+    ).get_json()
+    assert client.put(
+        f"/api/steps/{s1['id']}/check-items",
+        json={
+            "items": [
+                {"label_zh": "孔徑", "type": "number", "unit": "mm", "min_value": 0.78, "max_value": 0.82, "required": 1},
+                {"label_zh": "外觀檢查", "type": "bool", "required": 1},
+            ]
+        },
+    ).status_code == 200
+    assert client.post(f"/api/sops/{sop_id}/publish", json={"note": "v1"}).status_code == 200
+
+    # 情境 1：僅補齊自檢項目英文翻譯（label_en）也必須被 Diff 與 AI 註解偵測到
+    draft = client.get(f"/api/sops/{sop_id}").get_json()
+    d_step_id = draft["steps"][0]["id"]
+    assert client.put(
+        f"/api/steps/{d_step_id}/check-items",
+        json={
+            "items": [
+                {"label_zh": "孔徑", "label_en": "Hole diameter", "type": "number", "unit": "mm", "min_value": 0.78, "max_value": 0.82, "required": 1},
+                {"label_zh": "外觀檢查", "label_en": "Visual inspection", "type": "bool", "required": 1},
+            ]
+        },
+    ).status_code == 200
+
+    diff_en = client.get(f"/api/sops/{sop_id}/diff").get_json()
+    assert diff_en["has_changes"] is True
+    assert diff_en["summary"]["modified"] == 1
+    st_diff = diff_en["steps"][0]
+    assert st_diff["check_items_changed"] is True
+    assert len(st_diff["check_item_changes"]) == 2
+    assert any("Hole diameter" in c["after"] and c["status"] == "modified" for c in st_diff["check_item_changes"])
+
+    # 情境 2：修改容差、刪除舊項、新增新項，確認 Diff 與 AI 註解 prompt 都包含完整細節
+    assert client.put(
+        f"/api/steps/{d_step_id}/check-items",
+        json={
+            "items": [
+                {"label_zh": "孔徑", "label_en": "Hole diameter", "type": "number", "unit": "mm", "min_value": 0.79, "max_value": 0.81, "required": 1},
+                {"label_zh": "偏擺量測", "label_en": "Runout check", "type": "number", "unit": "mm", "max_value": 0.01, "required": 1},
+            ]
+        },
+    ).status_code == 200
+
+    diff_full = client.get(f"/api/sops/{sop_id}/diff").get_json()
+    changes = diff_full["steps"][0]["check_item_changes"]
+    statuses = {c["status"] for c in changes}
+    assert statuses == {"modified", "added", "deleted"}
+    assert any(c["status"] == "modified" and "0.78~0.82" in c["before"] and "0.79~0.81" in c["after"] for c in changes)
+    assert any(c["status"] == "added" and "偏擺量測" in c["after"] for c in changes)
+    assert any(c["status"] == "deleted" and "外觀檢查" in c["before"] for c in changes)
+
+    captured_prompt = {}
+
+    def fake_call_llm(payload, timeout=None):
+        captured_prompt["user"] = json.loads(payload["messages"][1]["content"])
+        return '{"note": "主軸組裝自檢表收緊孔徑容差至 0.79~0.81 mm、新增偏擺量測並移除外觀檢查。"}'
+
+    monkeypatch.setattr(translate_controller, "call_llm", fake_call_llm)
+    r_note = client.post(f"/api/sops/{sop_id}/ai-release-note", json={})
+    assert r_note.status_code == 200
+    ai_ci_changes = captured_prompt["user"]["changed_steps"][0]["check_item_changes"]
+    assert len(ai_ci_changes) == 3
+    assert any("0.79~0.81" in c["after"] for c in ai_ci_changes)
+    assert any("偏擺量測" in c["after"] for c in ai_ci_changes)
+    assert any("外觀檢查" in c["before"] for c in ai_ci_changes)
+
