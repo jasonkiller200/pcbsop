@@ -464,13 +464,13 @@ def notify_user_account_approved(user_dict: dict) -> None:
 
 def send_test_email(to_email: str) -> None:
     """寄送管理員設定測試信。"""
-    subject = "[PCB SOP] Gmail 郵件通知服務連線測試成功"
+    subject = "[PCB SOP] 郵件通知服務連線測試成功"
     text_body = (
-        "恭喜！您的 PCB 鑽孔機裝配 SOP 系統已成功串接 Gmail SMTP 服務。\n"
+        "恭喜！您的 PCB 鑽孔機裝配 SOP 系統已成功串接郵件通知服務。\n"
         "未來新用戶申請註冊、審核開通通知與忘記密碼 6 位數驗證碼都將透過此管道自動發送。\n"
     )
     body_html = (
-        '<p style="margin:0 0 12px;font-size:14px">恭喜！您的 <strong>PCB 鑽孔機裝配 SOP 系統</strong> 已成功串接 Gmail SMTP 服務。</p>'
+        '<p style="margin:0 0 12px;font-size:14px">恭喜！您的 <strong>PCB 鑽孔機裝配 SOP 系統</strong> 已成功串接郵件通知服務。</p>'
         '<ul style="margin:0;padding-left:20px;font-size:13.5px;color:#334155;line-height:1.7">'
         "<li>新用戶送出註冊申請時，系統將自動寄信通知管理員</li>"
         "<li>後台核准開通帳號時，系統將自動寄發開通通知給申請人</li>"
