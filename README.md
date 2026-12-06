@@ -1,17 +1,16 @@
 # PCB 鑽孔機裝配 SOP 系統
 
-給達航科技鑽孔機代工使用的「裝配 SOP 建立、編輯、執行與記錄」Web 系統，採用 **Flask 3 MVC + 原生 HTML5 / CSS3 / 模組化 ES6 JavaScript** 架構（沿用 [moto](../moto) 家庭車保系統的模式）。桌機/筆電以區域網路啟動 Flask Server（port `8600`），工廠與現場用手機、平板、桌機瀏覽器連入即可使用。
+給 PCB 鑽孔機裝配產線使用的「裝配 SOP 建立、編輯、執行與記錄」Web 系統，採用 **Flask 3 MVC + 原生 HTML5 / CSS3 / 模組化 ES6 JavaScript** 架構。桌機/筆電以區域網路啟動 Flask Server（port `8600`），工廠與現場用手機、平板、桌機瀏覽器連入即可使用。
 
-完全零外部 CDN 依賴，所有樣式與圖示皆內建於本機；資料全部落在本機 SQLite 與本機資料夾，**SOP 為代工機密、不出外網**——唯一的外部呼叫是公司內網的 vLLM 翻譯/AI 引擎（`192.168.7.22:8001`）。
+完全零外部 CDN 依賴，所有樣式與圖示皆內建於本機；資料全部落在本機 SQLite 與本機資料夾，**SOP 機密資料不出外網**——唯一的外部呼叫是本機或公司內網的 vLLM 翻譯／AI 引擎（OpenAI 相容 API）。
 
-### 快速連線網址對照（`DESKTOP-EFQE3RP`）
+### 快速連線網址對照
 
 | 連線情境 | 網址 | 轉發目標 / 備註 |
 | :--- | :--- | :--- |
-| **手機 / 外網 Tailscale（推薦，可裝 PWA）** | **`https://desktop-efqe3rp.tail9889a7.ts.net:8443`** | **本專案 `pcbsop`（`127.0.0.1:8600`）— 務必加上 `:8443`** |
+| **手機 / 遠端 Tailscale（推薦，可裝 PWA）** | **`https://<your-host>.<your-tailnet>.ts.net:8443`** | **本專案 `pcbsop`（`127.0.0.1:8600`）** |
 | 本機瀏覽器 | `http://localhost:8600` | 本機直連（waitress 純 HTTP） |
 | 同一 Wi-Fi / 區網裝置 | `http://<主機 LAN IP>:8600` | 區網直連（純 HTTP 無法安裝 PWA） |
-| *(參考) 同主機另一系統 `moto`* | `https://desktop-efqe3rp.tail9889a7.ts.net` | *預設 `:443` 指向 `127.0.0.1:8599`（非本專案）* |
 
 ---
 
@@ -56,7 +55,7 @@
 專案內建 `service.ps1`（pythonw 背景執行 + 15 秒 watchdog 自動重啟 + `server.log`）：
 
 ```powershell
-cd D:\ai_develop\pcbsop
+cd <project-dir>
 
 # 註冊登入自動啟動，並立即在背景啟動
 powershell -ExecutionPolicy Bypass -File .\service.ps1 install
@@ -76,7 +75,7 @@ powershell -ExecutionPolicy Bypass -File .\service.ps1 uninstall
 ### 方式二：手動前景啟動（開發除錯用）
 
 ```powershell
-cd D:\ai_develop\pcbsop
+cd <project-dir>
 uv pip install -r requirements.txt        # 或 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python.exe run.py           # 綁定 0.0.0.0:8600（waitress 純 HTTP）
 ```
@@ -89,14 +88,14 @@ uv pip install -r requirements.txt        # 或 .venv\Scripts\pip install -r req
 手機不在同一 LAN（例如 4G/5G 或別家 Wi-Fi）時，用 **Tailscale Serve** 反向代理——Tailscale 自動簽發受信任憑證，手機完全不用裝任何 CA：
 
 ```powershell
-# 主機 DESKTOP-EFQE3RP（Tailscale 已登入）：
+# 在已登入 Tailscale 的主機上執行：
 tailscale serve --bg --https=8443 http://127.0.0.1:8600
 # 檢查目前轉發狀態：tailscale serve status
 # 關閉：tailscale serve --https=8443 off
 ```
 
-> **注意 Port 區分**：同主機預設 `:443`（不帶 Port 的 `https://desktop-efqe3rp.tail9889a7.ts.net`）是給 `moto`（`8599`）使用；連入本系統請務必加 **`:8443`**：
-> **`https://desktop-efqe3rp.tail9889a7.ts.net:8443`**
+> **提示**：若同主機已有其他服務使用預設 `:443`，可將本系統掛載於 `:8443`：
+> **`https://<your-host>.<your-tailnet>.ts.net:8443`**
 
 - **安裝 PWA**：手機開啟 Tailscale 並以瀏覽器連入上述 `:8443` 網址（無 SSL 警告），登入後點頂欄「安裝 App」，或 Chrome `⋮` →「加到主畫面」→「安裝」（iOS Safari：分享 →「加入主畫面」）。
 - 純 LAN 的 `http://` 可用但不能安裝 PWA（Service Worker 需要安全上下文）；要安裝就走 Tailscale Serve。
@@ -127,9 +126,9 @@ tailscale serve --bg --https=8443 http://127.0.0.1:8600
 
 ## 翻譯 / AI 引擎（本機 vLLM）
 
-- 引擎：`http://192.168.7.22:8001/v1/chat/completions`（OpenAI 相容），model `/home/jason/models/Qwen3.8-27B-AWQ-INT4`，`reasoning_effort=low`（該伺服器只接受 xhigh/medium/low）。
-- **筆電端需連 Check Point VPN 才連得到**；VPN 未連時翻譯/AI 端點回 503 降級（不擋存檔、不擋工單）。回公司主機部屬後為 LAN 直連。
-- 可覆寫 env：`PCB_SOP_LLM_URL` / `PCB_SOP_LLM_MODEL`。
+- 引擎：OpenAI 相容 vLLM 端點（預設 `http://127.0.0.1:8001/v1/chat/completions`），可於 `.local_config.json`（已 gitignore）或環境變數 `PCB_SOP_LLM_URL` / `PCB_SOP_LLM_MODEL` 設定內網位址與模型名稱。
+- **離線／內網容錯**：AI 引擎未連線時，翻譯與 AI 端點會回傳 503 優雅降級（不影響 SOP 存檔與工單執行）。
+- 可覆寫 env：`PCB_SOP_LLM_URL` / `PCB_SOP_LLM_MODEL` / `PCB_SOP_LLM_REASONING_EFFORT`。
 - 注意：該模型會把推理過程混進回覆、且 JSON 輸出可能帶围栏/推理文字——翻譯/AI 端點已內建容錯提取（fence → 直接 parse → 掃 `{`），改動 prompt 時保留這層。
 
 ---

@@ -8,6 +8,7 @@ server.log
 server.pid
 .secret_key
 .mail_config.json
+.local_config.json
 .env
 certs/
 .pytest_cache/

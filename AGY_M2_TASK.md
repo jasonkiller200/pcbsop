@@ -56,7 +56,7 @@
 - 發佈後前端編輯新草稿；已發佈的 n 永遠唯讀
 
 ## 翻譯管線
-- 引擎：config.TRANSLATION_API_URL（預設 `http://192.168.7.22:8001/v1/chat/completions`），OpenAI 相容
+- 引擎：`config.TRANSLATION_API_URL`（OpenAI 相容 vLLM 端點）
 - 請求 body：`{model: config.TRANSLATION_MODEL, reasoning_effort: "low", messages: [...]}`
   **reasoning_effort 必傳且必須是 "low"**（該伺服器只接受 xhigh/medium/low；傳 "high" 會 400）
 - system prompt（照抄）：

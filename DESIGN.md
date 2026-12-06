@@ -2,7 +2,7 @@
 
 版本：v1.0（2026-12-02）
 參考架構：D:\ai_develop\moto（Flask MVC 模式，詳見其 README.md）
-目的：協助公司承接達航科技代工 — 鑽孔機裝配 SOP 的建立、編輯、執行與記錄
+目的：協助精密機械產線 — PCB 鑽孔機裝配 SOP 的建立、編輯、執行與記錄
 
 ---
 
@@ -12,7 +12,7 @@
 
 | 階段 | 場景 | 裝置 | 核心動作 |
 |------|------|------|----------|
-| 第一階段 | 廠商端（達航）現場學習 | 手機 PWA + 筆電本地伺服器 | 拍照 + 語音口述 → 建立 SOP 草稿 |
+| 第一階段 | 產線現場學習 | 手機 PWA + 筆電本地伺服器 | 拍照 + 語音口述 → 建立 SOP 草稿 |
 | 第二階段 | 公司 PC 端 | 桌機瀏覽器 | 細部編輯、步驟排序、中英雙語、版本發佈 |
 | 第三階段 | 裝配工位 | 手機/平板 PWA | 逐步觀看 + 自檢數據輸入 + 拍照存證 |
 
@@ -20,7 +20,7 @@
 - admin（你）：建立/編輯 SOP、管理帳號
 - operator（裝配者，含外籍）：執行工單、記錄自檢；介面可切 zh/en
 
-機密性：SOP 為代工機密 — 全部資料落本機 SQLite + 本機 media 資料夾，不出外網。唯一外部呼叫是**公司內網**的 vLLM 翻譯引擎（192.168.7.22:8001）。
+機密性：SOP 為內部機密 — 全部資料落本機 SQLite + 本機 media 資料夾，不出外網。唯一外部呼叫是**本機或公司內網**的 vLLM 翻譯引擎（由 `config.TRANSLATION_API_URL` 設定）。
 
 ---
 
@@ -326,7 +326,7 @@ static/sw.js      （搬 moto，伺服器注入版本雜湊）
 
 ### 翻譯管線（第二階段存檔時觸發）
 - 端點：POST /api/steps/&#60;id&#62;/translate（單步）、/translate-all（整份）
-- 引擎：本機 vLLM `http://192.168.7.22:8001/v1/chat/completions`（OpenAI 相容）
+- 引擎：本機或內網 vLLM（預設 `http://127.0.0.1:8001/v1/chat/completions`，OpenAI 相容，可由 `.local_config.json` 或環境變數覆蓋）
   - model：Qwen3.8-27B-AWQ-INT4
   - **reasoning_effort 必須傳 'low'**（該伺服器只接受 xhigh/medium/low；翻譯用 low 最快）
 - Prompt（系統提示）：
@@ -339,7 +339,7 @@ static/sw.js      （搬 moto，伺服器注入版本雜湊）
 - config.py：TRANSLATION_API_URL / TRANSLATION_MODEL / TRANSLATION_TIMEOUT，可依部署環境改
 
 ### 前置確認
-- 公司桌機需能連到 192.168.7.22:8001（不同網段，建專案時先在公司 PC 上 `curl http://192.168.7.22:8001/v1/models` 驗證）
+- 部署主機需能連到內網 vLLM 端點（可先以 `curl <TRANSLATION_API_URL 網域>/v1/models` 驗證）
 
 ---
 
@@ -436,7 +436,7 @@ D:\ai_develop\pcbsop
 
 ## 14. 已確認決定（2026-12-02）
 
-1. **vLLM 連通性**：筆電經 VPN 連 192.168.7.22:8001 — 已實測通（模型 Qwen3.8-27B-AWQ-INT4、max_model_len 224000）。VPN 未連時翻譯端點需優雅降級為「待翻譯」
+1. **vLLM 連通性**：內網 vLLM 連通驗證通過。離線或無法連線時翻譯端點需優雅降級為「待翻譯」
 2. **操作者裝置**：Android → 語音輸入走 Web Speech API（保留錄音回退方案）
 3. **裝配工位 Wi-Fi**：穩定 → 離線同步仍照 moto 模式建，但非最高風險
 4. **部署**：先在本機筆電建置運行（port 8600），後續再回公司主機部屬（service.ps1）

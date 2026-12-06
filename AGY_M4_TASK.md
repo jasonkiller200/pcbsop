@@ -6,7 +6,7 @@
 **DB 內有一筆已發佈測試 SOP「M2 E2E 主測試 SOP」（v1、2 步驟）與測試工單**——E2E 用它們，不要刪。
 
 ## 一、AI 助手（重要決定：用 vLLM，不用 Antigravity）
-DESIGN §9 說「搬 moto Antigravity SDK」，但 §1 規定**機密資料不出外網**，Antigravity 是 Google 外網 API，會把 SOP 機密送出去 → **改用本機 vLLM**（同 translate_controller 的接法，192.168.7.22:8001，model 用 config.TRANSLATION_MODEL 全名，reasoning_effort='low'）。google-antigravity 依賴不用（留在 requirements 無妨，不要 import）。
+DESIGN §9 說「搬 Antigravity SDK」，但 §1 規定**機密資料不出外網**，外網 API 會把 SOP 機密送出去 → **改用本機／內網 vLLM**（同 translate_controller 的接法，由 `config.TRANSLATION_API_URL` 與 `config.TRANSLATION_MODEL` 設定，`reasoning_effort='low'`）。google-antigravity 依賴不用（留在 requirements 無妨，不要 import）。
 
 ### app/controllers/ai_controller.py（新檔）
 - 對話串按 SOP 分組（ai_sessions：id, sop_id, user_id, engine='vllm', model, created_at）；ai_messages（id, session_id, role, content）
