@@ -5,7 +5,7 @@ import { api } from "../api.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { escapeHtml } from "./sopList.js";
-import { t } from "./i18n.js";
+import { getLang, t } from "./i18n.js";
 
 function getFocusable(root) {
   return Array.from(
@@ -258,7 +258,10 @@ export function openPublishModal(sop, { showToast } = {}) {
         aiBtn.disabled = true;
         if (aiLabel) aiLabel.textContent = t("aiGeneratingNote");
         try {
-          const res = await api(`/api/sops/${sop.id}/ai-release-note`, { method: "POST" });
+          const res = await api(`/api/sops/${sop.id}/ai-release-note`, {
+            method: "POST",
+            body: { lang: getLang() },
+          });
           if (res && res.note) {
             noteInput.value = res.note;
             noteInput.focus();

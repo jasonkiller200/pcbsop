@@ -220,3 +220,66 @@ def test_ai_vllm_unavailable_returns_503_and_saves_nothing(client, monkeypatch):
     # 確認沒有任何訊息被存入資料庫
     hist = client.get(f"/api/ai/sessions/{sess['id']}/messages").get_json()
     assert hist == []
+
+
+def test_ai_editor_mode_reads_draft_focus_step_lang_and_clear(client, monkeypatch):
+    _login(client)
+    sop = _create_published_sop(client)
+
+    # 在草稿新增第二步驟（尚未發佈，v1 裡面沒有這個步驟）
+    draft_step2 = client.post(
+        f"/api/sops/{sop['id']}/steps",
+        data={"title": "打千分表量測偏擺", "content": "偏擺不得大於 0.01 mm"},
+        content_type="multipart/form-data",
+    ).get_json()
+
+    sess = client.post("/api/ai/sessions", json={"sop_id": sop["id"]}).get_json()
+    captured = {}
+
+    class _FakeResp:
+        def __init__(self, body):
+            self._body = body
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        payload = json.loads(req.data.decode("utf-8"))
+        captured["messages"] = payload["messages"]
+        return _FakeResp(
+            json.dumps({"choices": [{"message": {"content": "Step 2 looks clear."}}]}).encode("utf-8")
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    # 編輯模式 + 英文介面 + 指定焦點步驟 2 → 應讀到草稿（含未發佈步驟 2）、標註焦點步驟並要求英文回答
+    r = client.post(
+        f"/api/ai/sessions/{sess['id']}/messages",
+        json={
+            "content": "Audit this step",
+            "mode": "editor",
+            "lang": "en",
+            "step_id": draft_step2["id"],
+        },
+    )
+    assert r.status_code == 200
+    body = r.get_json()
+    assert body["source_revision"] == 0
+    sys_prompt = captured["messages"][0]["content"]
+    assert "Draft (Editing)" in sys_prompt
+    assert "Respond in clear, professional English" in sys_prompt
+    assert "打千分表量測偏擺" in sys_prompt
+    assert "★CURRENT" in sys_prompt
+
+    # 清空對話紀錄
+    assert len(client.get(f"/api/ai/sessions/{sess['id']}/messages").get_json()) == 2
+    r_del = client.delete(f"/api/ai/sessions/{sess['id']}/messages")
+    assert r_del.status_code == 200
+    assert client.get(f"/api/ai/sessions/{sess['id']}/messages").get_json() == []
+

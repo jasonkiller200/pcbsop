@@ -223,15 +223,15 @@ def set_sop_permissions(
 
 # ==================== SOP 主檔與步驟 CRUD ====================
 
-def create_sop(db_path: str, title_zh: str, machine_model, created_by) -> int:
-    """建立 SOP + 初始草稿修訂（預設私有 is_public=0，owner_id=created_by）。"""
+def create_sop(db_path: str, title_zh: str, machine_model, created_by, title_en: str = None) -> int:
+    """建立 SOP + 初始草稿修訂（預設私有 is_public=0，owner_id=created_by；支援僅填英文標題）。"""
     with get_db(db_path) as conn:
         now = now_iso()
         cur = conn.execute(
-            "INSERT INTO sops (title_zh, machine_model, owner_id, is_public, updated_by, "
+            "INSERT INTO sops (title_zh, title_en, machine_model, owner_id, is_public, updated_by, "
             "current_revision, status, created_at, updated_at) "
-            "VALUES (?, ?, ?, 0, ?, 0, 'draft', ?, ?)",
-            (title_zh, machine_model, created_by, created_by, now, now),
+            "VALUES (?, ?, ?, ?, 0, ?, 0, 'draft', ?, ?)",
+            (title_zh or "", title_en, machine_model, created_by, created_by, now, now),
         )
         sop_id = cur.lastrowid
         cur = conn.execute(
@@ -446,8 +446,10 @@ def add_step_to_draft(
     photo_names,
     client_uuid,
     user_id: int = None,
+    title_en: str = None,
+    content_en: str = None,
 ):
-    """加步驟到草稿修訂；回 (step_id, existed)。"""
+    """加步驟到草稿修訂；回 (step_id, existed)。支援外籍同仁直接以英文建立步驟。"""
     with get_db(db_path) as conn:
         if client_uuid:
             existing = conn.execute(
@@ -466,16 +468,18 @@ def add_step_to_draft(
             "SELECT COALESCE(MAX(seq), 0) + 1 FROM sop_steps WHERE revision_id = ?", (rev_id,)
         ).fetchone()[0]
         cur = conn.execute(
-            "INSERT INTO sop_steps (sop_id, revision_id, step_uid, seq, title_zh, content_zh, "
+            "INSERT INTO sop_steps (sop_id, revision_id, step_uid, seq, title_zh, title_en, content_zh, content_en, "
             "photo_names, updated_by, client_uuid, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 sop_id,
                 rev_id,
                 _new_step_uid(),
                 seq,
-                title_zh,
+                title_zh or "",
+                title_en,
                 content_zh,
+                content_en,
                 json.dumps(photo_names, ensure_ascii=False) if photo_names else None,
                 user_id,
                 client_uuid,
@@ -753,22 +757,34 @@ def replace_check_items(db_path: str, step_id: int, items: list, user_id: int = 
 
 
 def apply_step_translation(
-    db_path: str, step_id: int, title_en, content_en, warnings_en, check_item_updates: list, user_id: int = None
+    db_path: str,
+    step_id: int,
+    title_en=None,
+    content_en=None,
+    warnings_en=None,
+    check_item_updates: list = None,
+    user_id: int = None,
+    title_zh=None,
+    content_zh=None,
+    warnings_zh=None,
+    check_item_zh_updates: list = None,
 ) -> bool:
     with get_db(db_path) as conn:
         step = conn.execute("SELECT id, sop_id FROM sop_steps WHERE id = ?", (step_id,)).fetchone()
         if not step:
             return False
         sets, args = [], []
-        if title_en is not None:
-            sets.append("title_en = ?")
-            args.append(title_en)
-        if content_en is not None:
-            sets.append("content_en = ?")
-            args.append(content_en)
-        if warnings_en is not None:
-            sets.append("warnings_en = ?")
-            args.append(warnings_en)
+        for col, val in (
+            ("title_en", title_en),
+            ("content_en", content_en),
+            ("warnings_en", warnings_en),
+            ("title_zh", title_zh),
+            ("content_zh", content_zh),
+            ("warnings_zh", warnings_zh),
+        ):
+            if val is not None:
+                sets.append(f"{col} = ?")
+                args.append(val)
         if user_id is not None:
             sets.append("updated_by = ?")
             args.append(user_id)
@@ -782,6 +798,11 @@ def apply_step_translation(
             conn.execute(
                 "UPDATE sop_check_items SET label_en = ? WHERE id = ? AND step_id = ?",
                 (label_en, item_id, step_id),
+            )
+        for item_id, label_zh in check_item_zh_updates or []:
+            conn.execute(
+                "UPDATE sop_check_items SET label_zh = ? WHERE id = ? AND step_id = ?",
+                (label_zh, item_id, step_id),
             )
         conn.execute(
             "UPDATE sops SET updated_at = ?, updated_by = COALESCE(?, updated_by) WHERE id = ?",

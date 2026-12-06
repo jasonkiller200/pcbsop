@@ -175,11 +175,12 @@ def create_sop():
             )
 
     data = request.get_json(silent=True) or {}
-    title = str(data.get("title_zh", "")).strip()
-    machine_model = str(data.get("machine_model", "")).strip() or None
-    if not title:
+    title_zh = str(data.get("title_zh", "") or "").strip()
+    title_en = str(data.get("title_en", "") or "").strip() or None
+    machine_model = str(data.get("machine_model", "") or "").strip() or None
+    if not title_zh and not title_en:
         return jsonify(error="請輸入 SOP 標題"), 400
-    sop_id = sop_model.create_sop(_db(), title, machine_model, g.user["id"])
+    sop_id = sop_model.create_sop(_db(), title_zh, machine_model, g.user["id"], title_en=title_en)
     created = sop_model.get_sop(_db(), sop_id)
     created["my_access"] = sop_model.get_user_sop_access(_db(), sop_id, g.user)
     return jsonify(created), 201
@@ -208,12 +209,12 @@ def update_sop(sop_id):
         return err
 
     data = request.get_json(silent=True) or {}
+    existing_sop = sop_model.get_sop(_db(), sop_id)
+    if not existing_sop:
+        return jsonify(error="SOP 不存在"), 404
     fields = {}
     if "title_zh" in data:
-        title_zh = str(data["title_zh"] or "").strip()
-        if not title_zh:
-            return jsonify(error="SOP 標題不可為空"), 400
-        fields["title_zh"] = title_zh
+        fields["title_zh"] = str(data["title_zh"] or "").strip()
     if "title_en" in data:
         val = data["title_en"]
         fields["title_en"] = None if val is None else (str(val).strip() or None)
@@ -222,6 +223,10 @@ def update_sop(sop_id):
         fields["machine_model"] = None if val is None else (str(val).strip() or None)
     if not fields:
         return jsonify(error="請提供至少一個更新欄位"), 400
+    final_zh = fields["title_zh"] if "title_zh" in fields else (existing_sop.get("title_zh") or "").strip()
+    final_en = fields["title_en"] if "title_en" in fields else (existing_sop.get("title_en") or "").strip()
+    if not final_zh and not final_en:
+        return jsonify(error="SOP 標題不可為空"), 400
     ok = sop_model.update_sop(_db(), sop_id, fields, user_id=g.user["id"])
     if not ok:
         return jsonify(error="SOP 不存在"), 404
@@ -312,9 +317,16 @@ def add_step(sop_id):
 
     title = str(request.form.get("title", "")).strip()
     content = str(request.form.get("content", "")).strip()
+    lang = str(request.form.get("lang", "zh")).strip().lower()
     client_uuid = str(request.form.get("client_uuid", "")).strip() or None
     if not title:
         return jsonify(error="請輸入步驟標題"), 400
+    if lang == "en":
+        title_zh, content_zh = "", None
+        title_en, content_en = title, (content or None)
+    else:
+        title_zh, content_zh = title, content
+        title_en, content_en = None, None
     photo_names = []
     extra_bases = []
     pending_sidecars = []
@@ -346,8 +358,9 @@ def add_step(sop_id):
                 ))
     try:
         step_id, existed = sop_model.add_step_to_draft(
-            _db(), sop_id, title, content,
+            _db(), sop_id, title_zh, content_zh,
             photo_names, client_uuid, user_id=g.user["id"],
+            title_en=title_en, content_en=content_en,
         )
     except ValueError as e:
         delete_media(photo_names + extra_bases)
@@ -370,12 +383,12 @@ def update_step(step_id):
         return err
 
     data = request.get_json(silent=True) or {}
+    existing_step = sop_model.get_step(_db(), step_id)
+    if not existing_step:
+        return jsonify(error="步驟不存在"), 404
     fields = {}
     if "title_zh" in data:
-        title_zh = str(data["title_zh"] or "").strip()
-        if not title_zh:
-            return jsonify(error="步驟標題不可為空"), 400
-        fields["title_zh"] = title_zh
+        fields["title_zh"] = str(data["title_zh"] or "").strip()
     for key in ("title_en", "tool", "spec"):
         if key in data:
             val = data[key]
@@ -384,6 +397,11 @@ def update_step(step_id):
         if key in data:
             val = data[key]
             fields[key] = None if val is None else str(val)
+    if "title_zh" in fields or "title_en" in fields:
+        final_zh = fields["title_zh"] if "title_zh" in fields else (existing_step.get("title_zh") or "").strip()
+        final_en = (fields["title_en"] or "").strip() if "title_en" in fields else (existing_step.get("title_en") or "").strip()
+        if not final_zh and not final_en:
+            return jsonify(error="步驟標題不可為空"), 400
     if "duration_min" in data:
         val = data["duration_min"]
         if val is None or val == "":
@@ -666,14 +684,14 @@ def replace_check_items(step_id):
     for raw in raw_items:
         if not isinstance(raw, dict):
             return jsonify(error="自檢項目格式錯誤"), 400
-        label_zh = str(raw.get("label_zh", "")).strip()
-        if not label_zh:
-            return jsonify(error="自檢項目中文名稱不可為空"), 400
+        label_zh = str(raw.get("label_zh", "") or "").strip()
+        label_en_raw = raw.get("label_en")
+        label_en = None if label_en_raw is None else (str(label_en_raw).strip() or None)
+        if not label_zh and not label_en:
+            return jsonify(error="自檢項目中文或英文名稱至少須填寫一項"), 400
         item_type = raw.get("type")
         if item_type not in sop_model.VALID_CHECK_ITEM_TYPES:
             return jsonify(error=f"不支援的自檢項目類型：{item_type}"), 400
-        label_en_raw = raw.get("label_en")
-        label_en = None if label_en_raw is None else (str(label_en_raw).strip() or None)
         unit_raw = raw.get("unit")
         unit = None if unit_raw is None else (str(unit_raw).strip() or None)
         try:

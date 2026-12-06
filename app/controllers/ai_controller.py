@@ -51,29 +51,74 @@ def _format_check_item(ci: dict) -> str:
     return "，".join(parts) + "）"
 
 
-def build_sop_system_prompt(sop: dict, steps: list, revision: int = 0) -> str:
-    """組裝 AI 助手的 system prompt，內含該 SOP 的完整雙語步驟與自檢規格。"""
-    title_zh = sop.get("title_zh") or ""
+def build_sop_system_prompt(
+    sop: dict,
+    steps: list,
+    revision: int = 0,
+    lang: str = "zh",
+    mode: str = "execute",
+    focus_step_id: int = None,
+) -> str:
+    """組裝 AI 助手的 system prompt，內含該 SOP 的完整雙語步驟、自檢規格、介面語系與目前焦點步驟。"""
+    title_zh = (sop.get("title_zh") or "").strip()
     title_en = (sop.get("title_en") or "").strip()
-    title_display = f"{title_zh}（{title_en}）" if title_en else title_zh
-    model_display = (sop.get("machine_model") or "").strip() or "未指定"
-    rev_label = f"v{revision}" if revision and revision > 0 else "草稿"
+    if title_zh and title_en:
+        title_display = f"{title_zh} ({title_en})"
+    else:
+        title_display = title_zh or title_en or "SOP"
+    model_display = (sop.get("machine_model") or "").strip() or ("Unspecified" if lang == "en" else "未指定")
+    rev_label = (
+        f"v{revision}"
+        if revision and revision > 0
+        else ("Draft (Editing)" if lang == "en" else "編輯草稿")
+    )
 
-    lines = [
-        f"你是 {title_display}（機型 {model_display}）的裝配助手。"
-        "請根據以下 SOP 內容回答問題，不確定就明說，不要杜撰：",
-        f"【SOP 版本】{rev_label}",
-    ]
+    is_en = lang == "en"
+    is_editor = mode == "editor"
+
+    if is_en:
+        role_line = (
+            f"You are an expert PCB drilling machine & precision mechanical SOP authoring and QA assistant for '{title_display}' (Model: {model_display})."
+            if is_editor
+            else f"You are an assembly execution assistant for '{title_display}' (Model: {model_display})."
+        )
+        rules_line = (
+            "Answer strictly based on the SOP content below. If something is missing or uncertain, state it clearly and never fabricate specs or torque values. "
+            "Respond in clear, professional English (unless the user explicitly writes in another language). Use concise Markdown formatting (bullet points, bold key values) for readability."
+        )
+        lines = [role_line, rules_line, f"[SOP Source] {rev_label}"]
+    else:
+        role_line = (
+            f"你是「{title_display}」（機型：{model_display}）的資深 SOP 編寫與製程審查助手。"
+            if is_editor
+            else f"你是「{title_display}」（機型：{model_display}）的裝配執行助手。"
+        )
+        rules_line = (
+            "請根據以下 SOP 內容回答與審查問題，若有缺漏或不確定處請直接指出，嚴禁杜撰規格或扭力數值。"
+            "請以繁體中文回答（除非使用者以其他語言提問），並善用簡潔的條列與粗體標示重點。"
+        )
+        lines = [role_line, rules_line, f"【SOP 版本來源】{rev_label}"]
+
+    if focus_step_id is not None:
+        focus = next((s for s in (steps or []) if s.get("id") == focus_step_id), None)
+        if focus:
+            f_title = (focus.get("title_en") if is_en else focus.get("title_zh")) or focus.get("title_zh") or focus.get("title_en") or ""
+            if is_en:
+                lines.append(f"[Current Focus Step] Step {focus.get('seq')}: {f_title}")
+            else:
+                lines.append(f"【目前編輯焦點步驟】步驟 {focus.get('seq')}：{f_title}")
 
     if not steps:
-        lines.append("（此 SOP 目前尚無步驟內容）")
+        lines.append("(This SOP currently has no steps.)" if is_en else "（此 SOP 目前尚無步驟內容）")
     else:
         for st in steps:
             seq = st.get("seq", "")
-            st_title_zh = st.get("title_zh") or ""
+            st_title_zh = (st.get("title_zh") or "").strip()
             st_title_en = (st.get("title_en") or "").strip()
-            lines.append(f"\n--- 步驟 {seq} ---")
-            lines.append(f"標題（中文）：{st_title_zh}")
+            focus_mark = " ★CURRENT" if (focus_step_id is not None and st.get("id") == focus_step_id) else ""
+            lines.append(f"\n--- Step / 步驟 {seq}{focus_mark} ---")
+            if st_title_zh:
+                lines.append(f"標題（中文）：{st_title_zh}")
             if st_title_en:
                 lines.append(f"Title (EN): {st_title_en}")
             if st.get("content_zh"):
@@ -85,14 +130,14 @@ def build_sop_system_prompt(sop: dict, steps: list, revision: int = 0) -> str:
             if st.get("warnings_en"):
                 lines.append(f"Warnings (EN): {st['warnings_en']}")
             if st.get("tool"):
-                lines.append(f"工具：{st['tool']}")
+                lines.append(f"工具 / Tool：{st['tool']}")
             if st.get("spec"):
-                lines.append(f"規格：{st['spec']}")
+                lines.append(f"規格 / Spec：{st['spec']}")
             if st.get("duration_min") is not None:
-                lines.append(f"預估時間：{st['duration_min']} 分鐘")
+                lines.append(f"預估時間 / Est. Time：{st['duration_min']} min")
             check_items = st.get("check_items") or []
             if check_items:
-                lines.append("自檢項目：")
+                lines.append("自檢項目 / Check Items：")
                 for ci in check_items:
                     lines.append(f"  - {_format_check_item(ci)}")
 
@@ -195,6 +240,23 @@ def list_messages(session_id):
         return jsonify([dict(r) for r in rows])
 
 
+@bp.delete("/api/ai/sessions/<int:session_id>/messages")
+@login_required
+def clear_messages(session_id):
+    """清空指定對話串的歷史訊息（僅 session 擁有者或 admin 可操作）。"""
+    with get_db(_db()) as conn:
+        sess = conn.execute(
+            "SELECT id, sop_id, user_id FROM ai_sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        if not sess:
+            return jsonify(error="對話串不存在"), 404
+        if not _can_access_session(sess, g.user):
+            return jsonify(error="無權限存取此對話"), 403
+        conn.execute("DELETE FROM ai_messages WHERE session_id = ?", (session_id,))
+    return jsonify(ok=True)
+
+
 @bp.post("/api/ai/sessions/<int:session_id>/messages")
 @login_required
 def send_message(session_id):
@@ -228,16 +290,56 @@ def send_message(session_id):
     if not content:
         return jsonify(error="請輸入問題內容"), 400
 
-    pub = sop_model.get_published_sop(_db(), sess["sop_id"])
-    if pub:
-        system_prompt = build_sop_system_prompt(pub["sop"], pub["steps"], pub["revision"])
-    elif sop_model.can_edit_access(access):
+    lang = "en" if str(data.get("lang") or "").strip().lower() == "en" else "zh"
+    req_mode = "editor" if str(data.get("mode") or "").strip().lower() == "editor" else "execute"
+    raw_step_id = data.get("step_id")
+    focus_step_id = None
+    if raw_step_id is not None and not isinstance(raw_step_id, bool):
+        try:
+            focus_step_id = int(raw_step_id)
+        except (TypeError, ValueError):
+            focus_step_id = None
+
+    use_draft = req_mode == "editor" and sop_model.can_edit_access(access)
+    source_revision = 0
+    if use_draft:
         draft = sop_model.get_sop_detail(_db(), sess["sop_id"])
         if not draft:
             return jsonify(error="SOP 不存在"), 404
-        system_prompt = build_sop_system_prompt(draft["sop"], draft["steps"], 0)
+        system_prompt = build_sop_system_prompt(
+            draft["sop"],
+            draft["steps"],
+            0,
+            lang=lang,
+            mode="editor",
+            focus_step_id=focus_step_id,
+        )
     else:
-        return jsonify(error="SOP 尚未發佈"), 404
+        pub = sop_model.get_published_sop(_db(), sess["sop_id"])
+        if pub:
+            source_revision = int(pub["revision"])
+            system_prompt = build_sop_system_prompt(
+                pub["sop"],
+                pub["steps"],
+                source_revision,
+                lang=lang,
+                mode="execute",
+                focus_step_id=focus_step_id,
+            )
+        elif sop_model.can_edit_access(access):
+            draft = sop_model.get_sop_detail(_db(), sess["sop_id"])
+            if not draft:
+                return jsonify(error="SOP 不存在"), 404
+            system_prompt = build_sop_system_prompt(
+                draft["sop"],
+                draft["steps"],
+                0,
+                lang=lang,
+                mode="editor",
+                focus_step_id=focus_step_id,
+            )
+        else:
+            return jsonify(error="SOP 尚未發佈"), 404
 
     messages = [{"role": "system", "content": system_prompt}]
     for r in reversed(history_rows):
@@ -260,4 +362,4 @@ def send_message(session_id):
             (session_id, reply),
         )
 
-    return jsonify(role="assistant", content=reply)
+    return jsonify(role="assistant", content=reply, source_revision=source_revision)

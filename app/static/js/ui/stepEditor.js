@@ -5,7 +5,7 @@ import { state } from "../state.js";
 import { escapeHtml } from "./sopList.js";
 import { confirmModal } from "./modal.js";
 import { openPhotoAnnotator } from "./photoAnnotator.js";
-import { t } from "./i18n.js";
+import { getLang, t } from "./i18n.js";
 
 let cleanSnapshot = null;
 
@@ -266,7 +266,8 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     return;
   }
 
-  const translated = Boolean((step.title_en || "").trim());
+  const translated = Boolean((step.title_zh || "").trim() && (step.title_en || "").trim());
+  const defaultEn = getLang() === "en";
   const statusBadge = translated
     ? `<span id="ed-trans-badge" class="badge-ok">${escapeHtml(t("badgeTranslated"))}</span>`
     : `<span id="ed-trans-badge" class="badge-warn">${escapeHtml(t("badgeUntranslated"))}</span>`;
@@ -296,14 +297,14 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
         <div class="field-header">
           <span class="field-label">${escapeHtml(t("stepTitleLabel"))}</span>
           <div class="lang-tabs" data-group="title" role="group" aria-label="${escapeHtml(t("stepTitleLabel"))}">
-            <button type="button" class="lang-tab active" data-lang="zh" aria-pressed="true">${escapeHtml(t("langTabZh"))}</button>
-            <button type="button" class="lang-tab" data-lang="en" aria-pressed="false">${escapeHtml(t("langTabEn"))}</button>
+            <button type="button" class="lang-tab${defaultEn ? "" : " active"}" data-lang="zh" aria-pressed="${defaultEn ? "false" : "true"}">${escapeHtml(t("langTabZh"))}</button>
+            <button type="button" class="lang-tab${defaultEn ? " active" : ""}" data-lang="en" aria-pressed="${defaultEn ? "true" : "false"}">${escapeHtml(t("langTabEn"))}</button>
           </div>
         </div>
-        <input id="ed-title-zh" class="editor-input" data-lang-pane="title" data-lang="zh"
+        <input id="ed-title-zh" class="editor-input${defaultEn ? " hidden" : ""}" data-lang-pane="title" data-lang="zh"
                aria-label="${escapeHtml(t("stepTitleLabel"))} (${escapeHtml(t("langTabZh"))})"
-               value="${escapeHtml(step.title_zh || "")}" placeholder="${escapeHtml(t("stepTitleZhPlaceholder"))}" required>
-        <input id="ed-title-en" class="editor-input hidden" data-lang-pane="title" data-lang="en"
+               value="${escapeHtml(step.title_zh || "")}" placeholder="${escapeHtml(t("stepTitleZhPlaceholder"))}">
+        <input id="ed-title-en" class="editor-input${defaultEn ? "" : " hidden"}" data-lang-pane="title" data-lang="en"
                aria-label="${escapeHtml(t("stepTitleLabel"))} (${escapeHtml(t("langTabEn"))})"
                value="${escapeHtml(step.title_en || "")}" placeholder="${escapeHtml(t("stepTitleEnPlaceholder"))}">
       </div>
@@ -312,14 +313,14 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
         <div class="field-header">
           <span class="field-label">${escapeHtml(t("stepContentLabel"))}</span>
           <div class="lang-tabs" data-group="content" role="group" aria-label="${escapeHtml(t("stepContentLabel"))}">
-            <button type="button" class="lang-tab active" data-lang="zh" aria-pressed="true">${escapeHtml(t("langTabZh"))}</button>
-            <button type="button" class="lang-tab" data-lang="en" aria-pressed="false">${escapeHtml(t("langTabEn"))}</button>
+            <button type="button" class="lang-tab${defaultEn ? "" : " active"}" data-lang="zh" aria-pressed="${defaultEn ? "false" : "true"}">${escapeHtml(t("langTabZh"))}</button>
+            <button type="button" class="lang-tab${defaultEn ? " active" : ""}" data-lang="en" aria-pressed="${defaultEn ? "true" : "false"}">${escapeHtml(t("langTabEn"))}</button>
           </div>
         </div>
-        <textarea id="ed-content-zh" class="editor-textarea" rows="5" data-lang-pane="content" data-lang="zh"
+        <textarea id="ed-content-zh" class="editor-textarea${defaultEn ? " hidden" : ""}" rows="5" data-lang-pane="content" data-lang="zh"
                   aria-label="${escapeHtml(t("stepContentLabel"))} (${escapeHtml(t("langTabZh"))})"
                   placeholder="${escapeHtml(t("stepContentZhPlaceholder"))}">${escapeHtml(step.content_zh || "")}</textarea>
-        <textarea id="ed-content-en" class="editor-textarea hidden" rows="5" data-lang-pane="content" data-lang="en"
+        <textarea id="ed-content-en" class="editor-textarea${defaultEn ? "" : " hidden"}" rows="5" data-lang-pane="content" data-lang="en"
                   aria-label="${escapeHtml(t("stepContentLabel"))} (${escapeHtml(t("langTabEn"))})"
                   placeholder="${escapeHtml(t("stepContentEnPlaceholder"))}">${escapeHtml(step.content_en || "")}</textarea>
       </div>
@@ -328,14 +329,14 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
         <div class="field-header">
           <span class="field-label">${escapeHtml(t("stepWarningsLabel"))}</span>
           <div class="lang-tabs" data-group="warnings" role="group" aria-label="${escapeHtml(t("stepWarningsLabel"))}">
-            <button type="button" class="lang-tab active" data-lang="zh" aria-pressed="true">${escapeHtml(t("langTabZh"))}</button>
-            <button type="button" class="lang-tab" data-lang="en" aria-pressed="false">${escapeHtml(t("langTabEn"))}</button>
+            <button type="button" class="lang-tab${defaultEn ? "" : " active"}" data-lang="zh" aria-pressed="${defaultEn ? "false" : "true"}">${escapeHtml(t("langTabZh"))}</button>
+            <button type="button" class="lang-tab${defaultEn ? " active" : ""}" data-lang="en" aria-pressed="${defaultEn ? "true" : "false"}">${escapeHtml(t("langTabEn"))}</button>
           </div>
         </div>
-        <textarea id="ed-warnings-zh" class="editor-textarea" rows="2" data-lang-pane="warnings" data-lang="zh"
+        <textarea id="ed-warnings-zh" class="editor-textarea${defaultEn ? " hidden" : ""}" rows="2" data-lang-pane="warnings" data-lang="zh"
                   aria-label="${escapeHtml(t("stepWarningsLabel"))} (${escapeHtml(t("langTabZh"))})"
                   placeholder="${escapeHtml(t("stepWarningsZhPlaceholder"))}">${escapeHtml(step.warnings_zh || "")}</textarea>
-        <textarea id="ed-warnings-en" class="editor-textarea hidden" rows="2" data-lang-pane="warnings" data-lang="en"
+        <textarea id="ed-warnings-en" class="editor-textarea${defaultEn ? "" : " hidden"}" rows="2" data-lang-pane="warnings" data-lang="en"
                   aria-label="${escapeHtml(t("stepWarningsLabel"))} (${escapeHtml(t("langTabEn"))})"
                   placeholder="${escapeHtml(t("stepWarningsEnPlaceholder"))}">${escapeHtml(step.warnings_en || "")}</textarea>
       </div>
@@ -532,14 +533,15 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
   saveForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const titleZh = pane.querySelector("#ed-title-zh").value.trim();
-    if (!titleZh) {
+    const titleEn = pane.querySelector("#ed-title-en").value.trim();
+    if (!titleZh && !titleEn) {
       if (showToast) showToast(t("stepTitleZhRequired"), true);
       return;
     }
     const durRaw = pane.querySelector("#ed-duration").value.trim();
     const body = {
       title_zh: titleZh,
-      title_en: pane.querySelector("#ed-title-en").value.trim(),
+      title_en: titleEn,
       content_zh: pane.querySelector("#ed-content-zh").value,
       content_en: pane.querySelector("#ed-content-en").value,
       warnings_zh: pane.querySelector("#ed-warnings-zh").value,
@@ -600,7 +602,10 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     transStatus.textContent = t("translatingStatus");
     transStatus.classList.remove("err");
     try {
-      const updated = await api(`/api/steps/${step.id}/translate`, { method: "POST" });
+      const updated = await api(`/api/steps/${step.id}/translate`, {
+        method: "POST",
+        body: { ui_lang: getLang() },
+      });
       Object.assign(step, updated);
       if (onStepUpdated) onStepUpdated(updated);
       renderStepEditor(updated, { onStepUpdated, onOpenLightbox, showToast });
@@ -652,16 +657,17 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     for (let i = 0; i < rows.length; i++) {
       const tr = rows[i];
       const labelZh = tr.querySelector(".ci-label-zh").value.trim();
-      if (!labelZh) {
+      const labelEn = tr.querySelector(".ci-label-en").value.trim();
+      if (!labelZh && !labelEn) {
         if (showToast) showToast(t("checkItemLabelRequired", { row: i + 1 }), true);
-        tr.querySelector(".ci-label-zh").focus();
+        (getLang() === "en" ? tr.querySelector(".ci-label-en") : tr.querySelector(".ci-label-zh")).focus();
         return null;
       }
       const minStr = tr.querySelector(".ci-min").value.trim();
       const maxStr = tr.querySelector(".ci-max").value.trim();
       items.push({
         label_zh: labelZh,
-        label_en: tr.querySelector(".ci-label-en").value.trim() || null,
+        label_en: labelEn || null,
         type: tr.querySelector(".ci-type").value,
         unit: tr.querySelector(".ci-unit").value.trim() || null,
         min_value: minStr === "" ? null : Number(minStr),
@@ -704,7 +710,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       try {
         const res = await api(`/api/steps/${step.id}/check-items/translate`, {
           method: "POST",
-          body: { items },
+          body: { items, ui_lang: getLang() },
         });
         step.check_items = res.items || [];
         tbody.innerHTML = step.check_items.map((ci) => buildCheckRowHtml(ci)).join("");

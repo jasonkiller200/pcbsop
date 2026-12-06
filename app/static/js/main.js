@@ -413,7 +413,11 @@ function wireSopForm(open) {
     if (!title) return;
     if (submitBtn) submitBtn.disabled = true;
     try {
-      const created = await api("/api/sops", { method: "POST", body: { title_zh: title, machine_model } });
+      const body =
+        getLang() === "en"
+          ? { title_en: title, machine_model }
+          : { title_zh: title, machine_model };
+      const created = await api("/api/sops", { method: "POST", body });
       form.reset();
       setOpen(false);
       open(created.id, created);

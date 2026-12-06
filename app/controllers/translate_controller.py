@@ -115,6 +115,18 @@ SYSTEM_PROMPT = (
     '僅輸出合法 JSON 物件：{"title_en": "...", "content_en": "...", "warnings_en": "...", "check_labels_en": ["..."], "sop_title_en": "..."}'
 )
 
+REVERSE_SYSTEM_PROMPT = (
+    "你是精密機械與 PCB 鑽孔機裝配 SOP 的專業英文→繁體中文（台灣精密機械製造業慣用語）技術文件翻譯專家。\n"
+    "翻譯準則：\n"
+    "1. 將英文裝配步驟翻譯為專業、精練、符合台灣機械廠現場習慣的繁體中文（例如：spindle→主軸、runout→偏擺、set screw→止付螺絲、linear guideway→線性滑軌、dial indicator→千分表）。\n"
+    "2. 步驟標題（title_zh）精練為明確動作片語（例：安裝主軸軸承）；步驟說明（content_zh）使用清晰祈使句並保留原有條列層次。\n"
+    "3. 嚴格保留所有零件料號、螺絲規格（如 M4、M6）、數值、公差與單位（如 N·m, mm, μm, RPM），不可遺漏或竄改數字。\n"
+    "4. 優先採用輸入 context.glossary_en_to_zh 提供的標準術語，並與 context.all_step_titles 保持整份 SOP 前後譯名一致。\n"
+    "5. 若輸入含有 sop_title_en，請一併翻譯為簡潔繁體中文標題填入 sop_title_zh。\n"
+    "6. check_labels_zh 陣列元素數量與順序必須與輸入 check_labels_en 完全一致。\n"
+    '僅輸出合法 JSON 物件：{"title_zh": "...", "content_zh": "...", "warnings_zh": "...", "check_labels_zh": ["..."], "sop_title_zh": "..."}'
+)
+
 POLISH_SYSTEM_PROMPT = (
     "你是精密機械與 PCB 鑽孔機裝配 SOP 的資深製程工程師與技術文件編輯。\n"
     "任務：將現場語音聽寫或口語記錄的繁體中文草稿，潤飾為專業、清晰、可直接發佈的繁體中文 SOP，並自動提煉遺漏欄位。\n"
@@ -136,6 +148,16 @@ RELEASE_NOTE_SYSTEM_PROMPT = (
     '僅輸出合法 JSON 物件：{"note": "..."}'
 )
 
+RELEASE_NOTE_EN_SYSTEM_PROMPT = (
+    "You are an ECN / Git Release Note engineering assistant for precision mechanical assembly SOPs.\n"
+    "Write a concise, professional English release note (1–2 sentences, ~15–45 words) summarizing the structured SOP diff (base → target).\n"
+    "Rules:\n"
+    "1. State the core changes directly without fluff or bullet points.\n"
+    "2. For initial release (base_revision = 0), summarize the assembly scope and step count.\n"
+    "3. Explicitly mention modified torque/specs/tolerances, safety warnings, self-check items (added/deleted/tolerance or bilingual label updates), and added/deleted steps.\n"
+    'Output valid JSON only: {"note": "..."}'
+)
+
 CHECK_ITEMS_TRANSLATE_SYSTEM_PROMPT = (
     "你是精密機械與 PCB 鑽孔機裝配 SOP 的專業繁中→英文檢驗表翻譯專家。\n"
     "任務：將整張步驟自檢項目的中文名稱（label_zh）翻譯為精簡、專業、道地的國際工程英文檢驗項名稱（label_en）。\n"
@@ -147,7 +169,23 @@ CHECK_ITEMS_TRANSLATE_SYSTEM_PROMPT = (
     '僅輸出合法 JSON 物件：{"check_labels_en": ["..."]}'
 )
 
+CHECK_ITEMS_REVERSE_SYSTEM_PROMPT = (
+    "你是精密機械與 PCB 鑽孔機裝配 SOP 的專業英文→繁體中文（台灣機械廠慣用語）檢驗表翻譯專家。\n"
+    "任務：將英文自檢項目名稱（label_en）翻譯為精簡、專業的繁體中文檢驗項名稱（label_zh）。\n"
+    "翻譯準則：\n"
+    "1. 優先採用 context.glossary_en_to_zh 的台灣精密機械標準術語（例：Spindle runout→主軸偏擺、Hole diameter→孔徑、Visual inspection→外觀檢查、Torque verification→扭力確認）。\n"
+    "2. 參考每個項目的 type、unit、min_value、max_value，確保中文簡潔易讀。\n"
+    "3. 嚴格保留所有料號、螺絲規格（如 M4、M6）、數值與單位，不可遺漏或竄改。\n"
+    "4. 輸出的 check_labels_zh 陣列元素數量與順序必須與輸入 check_items 完全一致。\n"
+    '僅輸出合法 JSON 物件：{"check_labels_zh": ["..."]}'
+)
+
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+
+
+def _has_cjk(text: str) -> bool:
+    return bool(_CJK_RE.search(text or ""))
 
 
 def _strip_json_fences(text: str) -> str:
@@ -186,6 +224,21 @@ def _match_glossary(*texts: str) -> dict:
     if not joined:
         return {}
     return {zh: en for zh, en in MECHANICAL_GLOSSARY.items() if zh in joined}
+
+
+def _match_reverse_glossary(*texts: str) -> dict:
+    """掃描英文輸入文字中出現的機械專有名詞，回傳命中的英中對照子集（優先保留首次定義的慣用中文）。"""
+    joined = "\n".join(t for t in texts if t).lower()
+    if not joined:
+        return {}
+    matched = {}
+    for zh, en in MECHANICAL_GLOSSARY.items():
+        base_en = re.sub(r"\s*\([^)]*\)", "", en).strip()
+        if not base_en:
+            continue
+        if base_en.lower() in joined and en not in matched:
+            matched[en] = zh
+    return matched
 
 
 def _build_sop_context(db_path: str, step: dict) -> tuple:
@@ -307,8 +360,149 @@ def _check_ai_edit_step(step_id: int):
     return step, None
 
 
-def translate_step_record(db_path: str, step: dict, user_id: int = None) -> dict:
-    """翻譯單一步驟並寫回 DB（若 SOP 英文主標題為空且模型有回傳 sop_title_en 亦同步補齊）。"""
+def _resolve_step_translate_direction(step: dict, direction: str = "auto", ui_lang: str = None) -> tuple:
+    """回傳 (resolved_direction, migrated_from_zh)。
+    resolved_direction 為 'zh2en' 或 'en2zh'；
+    migrated_from_zh 為 True 代表原本英文被填在 *_zh 欄（外籍同仁直接打英文建步驟），須自動歸位至 *_en。
+    """
+    d = (direction or "auto").strip().lower()
+    title_zh = (step.get("title_zh") or "").strip()
+    title_en = (step.get("title_en") or "").strip()
+    if d == "en2zh":
+        return "en2zh", (not title_en and bool(title_zh) and not _has_cjk(title_zh))
+    if d == "zh2en":
+        return "zh2en", False
+    # auto
+    if not title_zh and title_en:
+        return "en2zh", False
+    if title_zh and not title_en and not _has_cjk(title_zh):
+        return "en2zh", True
+    if title_zh and title_en and (ui_lang or "").strip().lower() == "en":
+        return "en2zh", False
+    return "zh2en", False
+
+
+def _translate_step_en2zh(db_path: str, step: dict, migrated_from_zh: bool, user_id: int = None) -> dict:
+    """反向翻譯（英文 → 繁體中文）；若原本英文誤填於 *_zh 欄則一併自動歸位至 *_en。"""
+    if migrated_from_zh:
+        title_en = (step.get("title_en") or step.get("title_zh") or "").strip()
+        content_en = (step.get("content_en") or step.get("content_zh") or "").strip()
+        warnings_en = (step.get("warnings_en") or step.get("warnings_zh") or "").strip()
+    else:
+        title_en = (step.get("title_en") or "").strip()
+        content_en = (step.get("content_en") or "").strip()
+        warnings_en = (step.get("warnings_en") or "").strip()
+
+    check_items = step.get("check_items") or []
+    src_check_labels = []
+    for ci in check_items:
+        en_lbl = (ci.get("label_en") or "").strip()
+        zh_lbl = (ci.get("label_zh") or "").strip()
+        src_check_labels.append(en_lbl or zh_lbl)
+
+    sop, ctx = _build_sop_context(db_path, step)
+    ctx["glossary_en_to_zh"] = _match_reverse_glossary(
+        sop.get("title_en") if sop else "",
+        title_en,
+        content_en,
+        warnings_en,
+        step.get("tool") or "",
+        step.get("spec") or "",
+        " ".join(src_check_labels),
+    )
+    need_sop_title_zh = bool(
+        sop and (sop.get("title_en") or "").strip() and not (sop.get("title_zh") or "").strip()
+    )
+
+    user_obj = {
+        "title_en": title_en,
+        "content_en": content_en,
+        "warnings_en": warnings_en,
+        "check_labels_en": src_check_labels,
+        "context": ctx,
+    }
+    if need_sop_title_zh:
+        user_obj["sop_title_en"] = sop["title_en"]
+
+    payload = {
+        "model": config.TRANSLATION_MODEL,
+        "temperature": 0.1,
+        "reasoning_effort": getattr(config, "TRANSLATION_REASONING_EFFORT", "low"),
+        "messages": [
+            {"role": "system", "content": REVERSE_SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps(user_obj, ensure_ascii=False)},
+        ],
+    }
+
+    raw_text = call_llm(payload, timeout=config.TRANSLATION_TIMEOUT)
+    parsed = _extract_json_object(raw_text)
+    if not isinstance(parsed, dict):
+        raise ValueError("翻譯輸出非 JSON 物件")
+
+    title_zh_out = parsed.get("title_zh")
+    if not isinstance(title_zh_out, str) or not title_zh_out.strip():
+        raise ValueError("翻譯輸出缺少 title_zh")
+
+    if content_en:
+        content_zh_out = parsed.get("content_zh")
+        if not isinstance(content_zh_out, str):
+            raise ValueError("翻譯輸出缺少 content_zh")
+    else:
+        content_zh_out = parsed.get("content_zh") if isinstance(parsed.get("content_zh"), str) else None
+
+    if warnings_en:
+        warnings_zh_out = parsed.get("warnings_zh")
+        if not isinstance(warnings_zh_out, str):
+            raise ValueError("翻譯輸出缺少 warnings_zh")
+    else:
+        warnings_zh_out = None
+
+    labels_zh = parsed.get("check_labels_zh")
+    check_en_fixups = []
+    if check_items:
+        if not isinstance(labels_zh, list) or len(labels_zh) != len(check_items):
+            raise ValueError("check_labels_zh 長度與自檢項目不符")
+        if any(not isinstance(lbl, str) for lbl in labels_zh):
+            raise ValueError("check_labels_zh 內容須為字串")
+        check_zh_updates = [(ci["id"], lbl.strip()) for ci, lbl in zip(check_items, labels_zh)]
+        for ci, src_en in zip(check_items, src_check_labels):
+            if not (ci.get("label_en") or "").strip() and src_en:
+                check_en_fixups.append((ci["id"], src_en))
+    else:
+        if labels_zh is not None and (not isinstance(labels_zh, list) or len(labels_zh) != 0):
+            raise ValueError("check_labels_zh 長度與自檢項目不符")
+        check_zh_updates = []
+
+    sop_model.apply_step_translation(
+        db_path,
+        step["id"],
+        title_en=title_en if migrated_from_zh else None,
+        content_en=(content_en or None) if migrated_from_zh else None,
+        warnings_en=(warnings_en or None) if migrated_from_zh else None,
+        check_item_updates=check_en_fixups or None,
+        user_id=user_id,
+        title_zh=title_zh_out.strip(),
+        content_zh=content_zh_out,
+        warnings_zh=warnings_zh_out,
+        check_item_zh_updates=check_zh_updates,
+    )
+
+    if need_sop_title_zh:
+        sop_title_zh = parsed.get("sop_title_zh")
+        if isinstance(sop_title_zh, str) and sop_title_zh.strip():
+            sop_model.update_sop(db_path, sop["id"], {"title_zh": sop_title_zh.strip()}, user_id=user_id)
+
+    return sop_model.get_step(db_path, step["id"])
+
+
+def translate_step_record(
+    db_path: str, step: dict, user_id: int = None, direction: str = "auto", ui_lang: str = None
+) -> dict:
+    """雙向翻譯單一步驟並寫回 DB（自動判斷繁中→英文或英文→繁中，並同步補齊空白 SOP 主標題）。"""
+    resolved_dir, migrated_from_zh = _resolve_step_translate_direction(step, direction=direction, ui_lang=ui_lang)
+    if resolved_dir == "en2zh":
+        return _translate_step_en2zh(db_path, step, migrated_from_zh=migrated_from_zh, user_id=user_id)
+
     title_zh = step.get("title_zh") or ""
     content_zh = step.get("content_zh") or ""
     warnings_zh = (step.get("warnings_zh") or "").strip()
@@ -498,33 +692,38 @@ def polish_step(step_id):
 @bp.post("/api/steps/<int:step_id>/translate")
 @login_required
 def translate_step(step_id):
-    """翻譯單一步驟（失敗回 503，英文欄位保持原樣）。"""
+    """雙向翻譯單一步驟（支援 direction=auto/zh2en/en2zh 與 ui_lang；失敗回 503）。"""
     step, err = _check_ai_edit_step(step_id)
     if err:
         return err
+    data = request.get_json(silent=True) or {}
+    direction = str(data.get("direction") or "auto").strip().lower()
+    ui_lang = str(data.get("ui_lang") or "").strip().lower() or None
     try:
-        updated = translate_step_record(_db(), step, user_id=g.user["id"])
+        updated = translate_step_record(
+            _db(), step, user_id=g.user["id"], direction=direction, ui_lang=ui_lang
+        )
     except Exception as e:
         return jsonify(error=f"翻譯失敗：{e}", status="pending"), 503
     return jsonify(updated)
 
 
 def _clean_check_items_payload(raw_items: list) -> list:
-    """驗證並正規化前端傳入的整張自檢項目表。"""
+    """驗證並正規化前端傳入的整張自檢項目表（允許中或英擇一必填）。"""
     if not isinstance(raw_items, list):
         raise ValueError("items 須為陣列")
     cleaned = []
     for raw in raw_items:
         if not isinstance(raw, dict):
             raise ValueError("自檢項目格式錯誤")
-        label_zh = str(raw.get("label_zh", "")).strip()
-        if not label_zh:
-            raise ValueError("自檢項目中文名稱不可為空")
+        label_zh = str(raw.get("label_zh", "") or "").strip()
+        label_en_raw = raw.get("label_en")
+        label_en = None if label_en_raw is None else (str(label_en_raw).strip() or None)
+        if not label_zh and not label_en:
+            raise ValueError("自檢項目中文或英文名稱至少須填寫一項")
         item_type = raw.get("type")
         if item_type not in sop_model.VALID_CHECK_ITEM_TYPES:
             raise ValueError(f"不支援的自檢項目類型：{item_type}")
-        label_en_raw = raw.get("label_en")
-        label_en = None if label_en_raw is None else (str(label_en_raw).strip() or None)
         unit_raw = raw.get("unit")
         unit = None if unit_raw is None else (str(unit_raw).strip() or None)
         min_v = raw.get("min_value")
@@ -552,50 +751,69 @@ def _clean_check_items_payload(raw_items: list) -> list:
     return cleaned
 
 
-def translate_check_items_record(
-    db_path: str, step: dict, items: list = None, user_id: int = None
-) -> list:
-    """使用 AI 一鍵翻譯整張自檢項目表（支援帶入未儲存的 items 一併翻譯並儲存）。"""
-    if items is not None:
-        target_items = _clean_check_items_payload(items)
+def _call_check_items_llm(sop: dict, step: dict, ctx: dict, subset: list, direction: str) -> list:
+    """呼叫 LLM 批次翻譯指定方向（zh2en 或 en2zh）的自檢項目子集，回傳翻譯後字串陣列。"""
+    if direction == "en2zh":
+        texts = " ".join((ci.get("label_en") or "") for ci in subset)
+        sub_ctx = dict(ctx)
+        sub_ctx["glossary_en_to_zh"] = _match_reverse_glossary(
+            sop.get("title_en") if sop else "",
+            step.get("title_en") or "",
+            step.get("tool") or "",
+            step.get("spec") or "",
+            texts,
+        )
+        user_obj = {
+            "step_title_zh": step.get("title_zh") or "",
+            "step_title_en": step.get("title_en") or "",
+            "check_items": [
+                {
+                    "label_en": ci["label_en"],
+                    "type": ci.get("type") or "bool",
+                    "unit": ci.get("unit") or "",
+                    "min_value": ci.get("min_value"),
+                    "max_value": ci.get("max_value"),
+                }
+                for ci in subset
+            ],
+            "context": sub_ctx,
+        }
+        sys_prompt = CHECK_ITEMS_REVERSE_SYSTEM_PROMPT
+        out_key = "check_labels_zh"
     else:
-        target_items = list(step.get("check_items") or [])
-
-    if not target_items:
-        raise ValueError("此步驟尚無自檢項目可翻譯")
-
-    sop, ctx = _build_sop_context(db_path, step)
-    check_texts = " ".join((ci.get("label_zh") or "") for ci in target_items)
-    ctx["glossary_zh_to_en"] = _match_glossary(
-        sop.get("title_zh") if sop else "",
-        step.get("title_zh") or "",
-        step.get("tool") or "",
-        step.get("spec") or "",
-        check_texts,
-    )
-
-    user_obj = {
-        "step_title_zh": step.get("title_zh") or "",
-        "step_title_en": step.get("title_en") or "",
-        "check_items": [
-            {
-                "label_zh": ci["label_zh"],
-                "type": ci.get("type") or "bool",
-                "unit": ci.get("unit") or "",
-                "min_value": ci.get("min_value"),
-                "max_value": ci.get("max_value"),
-            }
-            for ci in target_items
-        ],
-        "context": ctx,
-    }
+        texts = " ".join((ci.get("label_zh") or "") for ci in subset)
+        sub_ctx = dict(ctx)
+        sub_ctx["glossary_zh_to_en"] = _match_glossary(
+            sop.get("title_zh") if sop else "",
+            step.get("title_zh") or "",
+            step.get("tool") or "",
+            step.get("spec") or "",
+            texts,
+        )
+        user_obj = {
+            "step_title_zh": step.get("title_zh") or "",
+            "step_title_en": step.get("title_en") or "",
+            "check_items": [
+                {
+                    "label_zh": ci["label_zh"],
+                    "type": ci.get("type") or "bool",
+                    "unit": ci.get("unit") or "",
+                    "min_value": ci.get("min_value"),
+                    "max_value": ci.get("max_value"),
+                }
+                for ci in subset
+            ],
+            "context": sub_ctx,
+        }
+        sys_prompt = CHECK_ITEMS_TRANSLATE_SYSTEM_PROMPT
+        out_key = "check_labels_en"
 
     payload = {
         "model": config.TRANSLATION_MODEL,
         "temperature": 0.1,
         "reasoning_effort": getattr(config, "TRANSLATION_REASONING_EFFORT", "low"),
         "messages": [
-            {"role": "system", "content": CHECK_ITEMS_TRANSLATE_SYSTEM_PROMPT},
+            {"role": "system", "content": sys_prompt},
             {"role": "user", "content": json.dumps(user_obj, ensure_ascii=False)},
         ],
     }
@@ -608,20 +826,90 @@ def translate_check_items_record(
     if not isinstance(parsed, dict):
         raise RuntimeError("翻譯輸出非 JSON 物件")
 
-    labels_en = parsed.get("check_labels_en")
-    if not isinstance(labels_en, list) or len(labels_en) != len(target_items):
-        raise RuntimeError("check_labels_en 長度與自檢項目不符")
-    if any(not isinstance(lbl, str) or not lbl.strip() for lbl in labels_en):
-        raise RuntimeError("check_labels_en 內容須為非空字串")
+    labels = parsed.get(out_key)
+    if not isinstance(labels, list) or len(labels) != len(subset):
+        raise RuntimeError(f"{out_key} 長度與自檢項目不符")
+    if any(not isinstance(lbl, str) or not lbl.strip() for lbl in labels):
+        raise RuntimeError(f"{out_key} 內容須為非空字串")
+    return [lbl.strip() for lbl in labels]
+
+
+def translate_check_items_record(
+    db_path: str,
+    step: dict,
+    items: list = None,
+    user_id: int = None,
+    direction: str = "auto",
+    ui_lang: str = None,
+) -> list:
+    """使用 AI 一鍵雙向翻譯整張自檢項目表（支援中英混填、自動判斷方向，並一併儲存）。"""
+    if items is not None:
+        target_items = _clean_check_items_payload(items)
+    else:
+        target_items = [dict(ci) for ci in (step.get("check_items") or [])]
+
+    if not target_items:
+        raise ValueError("此步驟尚無自檢項目可翻譯")
+
+    d = (direction or "auto").strip().lower()
+    lang_hint = (ui_lang or "").strip().lower()
+
+    zh2en_indices = []
+    en2zh_indices = []
+    for idx, ci in enumerate(target_items):
+        zh = (ci.get("label_zh") or "").strip()
+        en = (ci.get("label_en") or "").strip()
+        if d == "en2zh" and en:
+            en2zh_indices.append(idx)
+        elif d == "zh2en" and zh:
+            zh2en_indices.append(idx)
+        else:
+            if not zh and en:
+                en2zh_indices.append(idx)
+            elif zh and not en:
+                if _has_cjk(zh):
+                    zh2en_indices.append(idx)
+                else:
+                    # 外籍同仁把英文填在中文欄：自動歸位至 label_en 並反向翻成繁中
+                    ci["label_en"] = zh
+                    en2zh_indices.append(idx)
+            elif zh and en:
+                if lang_hint == "en":
+                    en2zh_indices.append(idx)
+                else:
+                    zh2en_indices.append(idx)
+
+    sop, ctx = _build_sop_context(db_path, step)
+    en_updates = []
+    zh_updates = []
+
+    if zh2en_indices:
+        subset = [target_items[i] for i in zh2en_indices]
+        out_en = _call_check_items_llm(sop, step, ctx, subset, "zh2en")
+        for idx, lbl in zip(zh2en_indices, out_en):
+            target_items[idx]["label_en"] = lbl
+            if target_items[idx].get("id") is not None:
+                en_updates.append((target_items[idx]["id"], lbl))
+
+    if en2zh_indices:
+        subset = [target_items[i] for i in en2zh_indices]
+        out_zh = _call_check_items_llm(sop, step, ctx, subset, "en2zh")
+        for idx, lbl in zip(en2zh_indices, out_zh):
+            target_items[idx]["label_zh"] = lbl
+            if target_items[idx].get("id") is not None:
+                zh_updates.append((target_items[idx]["id"], lbl))
+                if target_items[idx].get("label_en"):
+                    en_updates.append((target_items[idx]["id"], target_items[idx]["label_en"]))
 
     if items is not None:
-        for ci, lbl in zip(target_items, labels_en):
-            ci["label_en"] = lbl.strip()
         return sop_model.replace_check_items(db_path, step["id"], target_items, user_id=user_id)
 
-    check_updates = [(ci["id"], lbl.strip()) for ci, lbl in zip(target_items, labels_en)]
     sop_model.apply_step_translation(
-        db_path, step["id"], None, None, None, check_updates, user_id=user_id
+        db_path,
+        step["id"],
+        check_item_updates=en_updates or None,
+        check_item_zh_updates=zh_updates or None,
+        user_id=user_id,
     )
     updated_step = sop_model.get_step(db_path, step["id"])
     return updated_step.get("check_items") or []
@@ -630,15 +918,17 @@ def translate_check_items_record(
 @bp.post("/api/steps/<int:step_id>/check-items/translate")
 @login_required
 def translate_check_items(step_id):
-    """AI 一鍵翻譯整張自檢項目表（可帶入未儲存的 items 一併翻譯並儲存）。"""
+    """AI 一鍵雙向翻譯整張自檢項目表（可帶入未儲存的 items 一併翻譯並儲存）。"""
     step, err = _check_ai_edit_step(step_id)
     if err:
         return err
     data = request.get_json(silent=True) or {}
     raw_items = data.get("items") if "items" in data else None
+    direction = str(data.get("direction") or "auto").strip().lower()
+    ui_lang = str(data.get("ui_lang") or "").strip().lower() or None
     try:
         saved = translate_check_items_record(
-            _db(), step, items=raw_items, user_id=g.user["id"]
+            _db(), step, items=raw_items, user_id=g.user["id"], direction=direction, ui_lang=ui_lang
         )
     except ValueError as e:
         return jsonify(error=str(e)), 400
@@ -650,7 +940,7 @@ def translate_check_items(step_id):
 @bp.post("/api/sops/<int:sop_id>/translate-all")
 @login_required
 def translate_all(sop_id):
-    """順序翻譯草稿的所有步驟（若 SOP 主檔 title_en 空白亦隨首步自動補齊；回 200 統計結果）。"""
+    """順序雙向翻譯草稿的所有步驟（同步補齊空白 SOP 主標題；回 200 統計結果）。"""
     err = _check_ai_edit_sop(sop_id)
     if err:
         return err
@@ -658,12 +948,18 @@ def translate_all(sop_id):
     if not detail:
         return jsonify(error="SOP 不存在"), 404
 
+    data = request.get_json(silent=True) or {}
+    direction = str(data.get("direction") or "auto").strip().lower()
+    ui_lang = str(data.get("ui_lang") or "").strip().lower() or None
+
     translated = 0
     failed = 0
     errors = []
     for st in detail["steps"]:
         try:
-            translate_step_record(_db(), st, user_id=g.user["id"])
+            translate_step_record(
+                _db(), st, user_id=g.user["id"], direction=direction, ui_lang=ui_lang
+            )
             translated += 1
         except Exception as e:
             failed += 1
@@ -673,6 +969,7 @@ def translate_all(sop_id):
         translated=translated,
         failed=failed,
         errors=errors,
+        sop_title_zh=latest_sop.get("title_zh") if latest_sop else None,
         sop_title_en=latest_sop.get("title_en") if latest_sop else None,
     )
 
@@ -680,10 +977,13 @@ def translate_all(sop_id):
 @bp.post("/api/sops/<int:sop_id>/ai-release-note")
 @login_required
 def generate_ai_release_note(sop_id):
-    """依目前草稿與正式版之間的結構化 Diff，呼叫本機 vLLM 自動草擬修訂發佈說明。"""
+    """依目前草稿與正式版之間的結構化 Diff，呼叫本機 vLLM 自動草擬修訂發佈說明（支援中／英文語系）。"""
     err = _check_ai_edit_sop(sop_id)
     if err:
         return err
+
+    data = request.get_json(silent=True) or {}
+    lang = "en" if str(data.get("lang") or "").strip().lower() == "en" else "zh"
 
     try:
         diff = sop_model.compute_sop_diff(_db(), sop_id)
@@ -692,7 +992,12 @@ def generate_ai_release_note(sop_id):
 
     base_rev = diff["base"]["revision"]
     if base_rev > 0 and not diff["has_changes"]:
-        return jsonify(note="例行發佈確認（與上一版內容一致）", diff=diff)
+        no_chg = (
+            "Routine release confirmation (identical to previous revision)."
+            if lang == "en"
+            else "例行發佈確認（與上一版內容一致）"
+        )
+        return jsonify(note=no_chg, diff=diff)
 
     sop_hdr = sop_model.get_sop(_db(), sop_id) or {}
     compact_steps = []
@@ -740,7 +1045,10 @@ def generate_ai_release_note(sop_id):
         "temperature": 0.2,
         "reasoning_effort": getattr(config, "TRANSLATION_REASONING_EFFORT", "low"),
         "messages": [
-            {"role": "system", "content": RELEASE_NOTE_SYSTEM_PROMPT},
+            {
+                "role": "system",
+                "content": RELEASE_NOTE_EN_SYSTEM_PROMPT if lang == "en" else RELEASE_NOTE_SYSTEM_PROMPT,
+            },
             {"role": "user", "content": json.dumps(prompt_input, ensure_ascii=False)},
         ],
     }

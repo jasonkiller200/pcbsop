@@ -484,10 +484,15 @@ function renderSteps() {
   );
 }
 
-// AI 助手（模式 B）
+// AI 助手（模式 B：帶入編輯草稿模式與目前選中的焦點步驟）
 $("sop-ai-btn").addEventListener("click", () => {
   if (!currentSop) return;
-  openAiDrawer(currentSop);
+  const focusStep = (state.steps || []).find((s) => s.id === state.selectedStepId) || null;
+  openAiDrawer({
+    ...currentSop,
+    mode: state.viewingRevision ? "execute" : "editor",
+    focusStep,
+  });
 });
 
 // 列印 SOP 工作指示單（模式 B）
@@ -530,7 +535,7 @@ $("sop-meta-form").addEventListener("submit", async (e) => {
   const title_zh = $("sop-meta-title-zh").value.trim();
   const title_en = $("sop-meta-title-en").value.trim();
   const machine_model = $("sop-meta-model").value.trim();
-  if (!title_zh) return;
+  if (!title_zh && !title_en) return;
   try {
     const updated = await api(`/api/sops/${currentSop.id}`, {
       method: "PUT",
@@ -654,7 +659,10 @@ $("translate-all-btn").addEventListener("click", async () => {
   btn.disabled = true;
   labelEl.textContent = t("translatingBtn");
   try {
-    const res = await api(`/api/sops/${currentSop.id}/translate-all`, { method: "POST" });
+    const res = await api(`/api/sops/${currentSop.id}/translate-all`, {
+      method: "POST",
+      body: { ui_lang: getLang() },
+    });
     await openSop(currentSop.id);
     showToast(
       t("translateAllDoneToast", { translated: res.translated, failed: res.failed }),
@@ -973,6 +981,7 @@ $("capture-form").addEventListener("submit", async (e) => {
       const fd = new FormData();
       fd.append("title", title);
       fd.append("content", content);
+      fd.append("lang", getLang());
       currentPhotos.forEach((entry, idx) => {
         fd.append("photo", entry.file, entry.file.name || `step_${idx + 1}.jpg`);
         if (entry.annotation && Array.isArray(entry.annotation.shapes) && entry.annotation.shapes.length) {

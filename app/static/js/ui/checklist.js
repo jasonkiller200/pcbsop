@@ -714,6 +714,8 @@ function renderExecView() {
       title_zh: activeWo.sop_title_zh,
       title_en: activeWo.sop_title_en,
       machine_model: activeWo.machine_model,
+      current_revision: activeWo.revision,
+      mode: "execute",
     });
   });
   el.querySelector("#exec-detail-btn").addEventListener("click", () => {
@@ -1149,6 +1151,8 @@ function renderDetailView() {
       title_zh: activeWo.sop_title_zh,
       title_en: activeWo.sop_title_en,
       machine_model: activeWo.machine_model,
+      current_revision: activeWo.revision,
+      mode: "execute",
     });
   });
 

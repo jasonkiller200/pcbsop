@@ -822,5 +822,108 @@ def test_translate_check_items_bulk_with_and_without_unsaved_items(client, monke
     ]
 
 
+def test_foreign_author_english_only_sop_and_bidirectional_translation(client, monkeypatch):
+    _login(client)
+
+    # 1. 外籍同仁僅填英文標題建立 SOP
+    r_sop = client.post("/api/sops", json={"title_en": "Spindle Bearing Assembly", "machine_model": "PD-800"})
+    assert r_sop.status_code == 201
+    sop = r_sop.get_json()
+    assert sop["title_zh"] == ""
+    assert sop["title_en"] == "Spindle Bearing Assembly"
+
+    # 2. 英文介面快速新增步驟（lang=en）
+    r_st = client.post(
+        f"/api/sops/{sop['id']}/steps",
+        data={"title": "Install spindle bearing", "content": "Tighten set screw to 12 N·m.", "lang": "en"},
+        content_type="multipart/form-data",
+    )
+    assert r_st.status_code == 201
+    st = r_st.get_json()
+    assert st["title_zh"] == ""
+    assert st["title_en"] == "Install spindle bearing"
+    assert st["content_en"] == "Tighten set screw to 12 N·m."
+
+    # 3. 儲存僅有英文名稱的自檢項目
+    r_ci = client.put(
+        f"/api/steps/{st['id']}/check-items",
+        json={
+            "items": [
+                {"label_en": "Spindle runout", "type": "number", "unit": "mm", "max_value": 0.01},
+                {"label_zh": "外觀檢查", "type": "bool"},
+            ]
+        },
+    )
+    assert r_ci.status_code == 200
+    assert r_ci.get_json()["items"][0]["label_zh"] == ""
+    assert r_ci.get_json()["items"][0]["label_en"] == "Spindle runout"
+
+    # 4. 單步自動反向翻譯（EN → ZH）＋反向術語庫＋自動補齊空白 SOP 中文主標題
+    captured = {}
+
+    def fake_step_llm(payload, timeout=None):
+        user_obj = json.loads(payload["messages"][1]["content"])
+        captured["step_user"] = user_obj
+        rev_gloss = user_obj["context"]["glossary_en_to_zh"]
+        assert rev_gloss.get("spindle") == "主軸"
+        assert rev_gloss.get("set screw") == "止付螺絲"
+        assert user_obj["sop_title_en"] == "Spindle Bearing Assembly"
+        return json.dumps(
+            {
+                "title_zh": "安裝主軸軸承",
+                "content_zh": "將止付螺絲鎖固至 12 N·m。",
+                "warnings_zh": "",
+                "check_labels_zh": ["主軸偏擺", "外觀檢查"],
+                "sop_title_zh": "主軸軸承裝配",
+            },
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(tc, "call_llm", fake_step_llm)
+    r_tr = client.post(f"/api/steps/{st['id']}/translate", json={"ui_lang": "en"})
+    assert r_tr.status_code == 200
+    st_after = r_tr.get_json()
+    assert st_after["title_zh"] == "安裝主軸軸承"
+    assert st_after["content_zh"] == "將止付螺絲鎖固至 12 N·m。"
+    assert st_after["check_items"][0]["label_zh"] == "主軸偏擺"
+    sop_after = client.get(f"/api/sops/{sop['id']}").get_json()["sop"]
+    assert sop_after["title_zh"] == "主軸軸承裝配"
+
+    # 5. 中英混填檢查表一鍵雙向翻譯（第 1 列缺英文、第 2 列缺中文）
+    def fake_mixed_ci_llm(payload, timeout=None):
+        sys_p = payload["messages"][0]["content"]
+        if "英文→繁體中文" in sys_p:
+            return json.dumps({"check_labels_zh": ["孔徑量測"]}, ensure_ascii=False)
+        return json.dumps({"check_labels_en": ["Visual inspection"]}, ensure_ascii=False)
+
+    monkeypatch.setattr(tc, "call_llm", fake_mixed_ci_llm)
+    r_mix = client.post(
+        f"/api/steps/{st['id']}/check-items/translate",
+        json={
+            "items": [
+                {"label_zh": "外觀檢查", "type": "bool"},
+                {"label_en": "Hole diameter measurement", "type": "number", "unit": "mm"},
+            ]
+        },
+    )
+    assert r_mix.status_code == 200
+    mixed_items = r_mix.get_json()["items"]
+    assert mixed_items[0]["label_zh"] == "外觀檢查"
+    assert mixed_items[0]["label_en"] == "Visual inspection"
+    assert mixed_items[1]["label_zh"] == "孔徑量測"
+    assert mixed_items[1]["label_en"] == "Hole diameter measurement"
+
+    # 6. 英文介面 AI 發佈說明
+    def fake_en_note(payload, timeout=None):
+        assert "English release note" in payload["messages"][0]["content"]
+        return json.dumps({"note": "Initial release covering spindle bearing installation and runout check."})
+
+    monkeypatch.setattr(tc, "call_llm", fake_en_note)
+    r_note = client.post(f"/api/sops/{sop['id']}/ai-release-note", json={"lang": "en"})
+    assert r_note.status_code == 200
+    assert "Initial release" in r_note.get_json()["note"]
+
+
+
 
 

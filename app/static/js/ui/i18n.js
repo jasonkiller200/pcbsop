@@ -213,8 +213,8 @@ export const I18N = {
     polishAutoFilledSuffix: "（已自動提煉：{fields}）",
     polishAndTranslateToast: "已完成中文潤飾與英文翻譯",
     polishPartialWarnToast: "中文已潤飾，但英文翻譯待重試：{msg}",
-    stepTitleZhRequired: "請輸入中文步驟標題",
-    stepSavedHint: "已儲存，可點選「產生英文翻譯？」更新英文欄位",
+    stepTitleZhRequired: "請輸入步驟標題（中文或英文至少填寫一項）",
+    stepSavedHint: "已儲存，可點選「產生英文翻譯？」更新雙語欄位",
     stepSavedEditorToast: "已儲存步驟",
     unsavedBadge: "尚未儲存",
     unsavedDiscardTitle: "尚未儲存變更",
@@ -245,7 +245,7 @@ export const I18N = {
     translateCheckItemsBtn: "AI 一鍵翻譯檢查表",
     translatingCheckItemsBtn: "翻譯檢查表中…",
     checkItemsEmptyForTranslate: "請先新增至少一項自檢項目",
-    checkItemLabelRequired: "第 {row} 列自檢項目的中文名稱不可為空",
+    checkItemLabelRequired: "第 {row} 列自檢項目的中文或英文名稱至少須填寫一項",
     checkItemsSavedToast: "已儲存 {count} 項自檢項目",
     checkItemsSaveFailedToast: "儲存自檢項目失敗：{msg}",
     checkItemsTranslatedToast: "已完成 {count} 項自檢項目英文翻譯並儲存",
@@ -280,8 +280,26 @@ export const I18N = {
     // AI 助手
     aiAssistant: "AI 助手",
     aiClose: "關閉",
+    aiClearChat: "清空對話",
+    aiClearConfirmTitle: "清空 AI 對話紀錄",
+    aiClearConfirmMsg: "確定要清除這份 SOP 的所有歷史對話嗎？",
+    aiClearDoneToast: "已清空對話紀錄",
+    aiRefDraft: "參考：編輯草稿",
+    aiRefPublished: "參考：v{rev} 正式版",
+    aiFocusStep: "焦點：步驟 {seq}",
+    aiCopyBtn: "複製",
+    aiCopiedToast: "已複製到剪貼簿",
     aiInputLabel: "向 AI 助手提問",
     aiEmptyTip: "有關這份 SOP 的步驟、工具、規格或注意事項都可以問我。",
+    aiEditorEmptyTip: "我正在讀取目前「編輯草稿」，可以直接點下方快捷按鈕進行 SOP 健檢、自檢項目建議或防呆審查。",
+    aiChipAuditLabel: "SOP 健檢",
+    aiChipAuditPrompt: "請幫我健檢整份 SOP 草稿：盤點哪些步驟缺少工具、規格／扭力、安全警告、英文翻譯，或缺少自檢項目與容差設定，並依優先順序列出改善建議。",
+    aiChipCheckLabel: "建議自檢項",
+    aiChipCheckPrompt: "請針對目前的焦點步驟（若無焦點則針對整份 SOP），建議應新增或補強的自檢項目清單（請具體列出項目名稱、類型 bool/number/photo/text、單位與建議容差範圍）。",
+    aiChipSafetyLabel: "安全防呆審查",
+    aiChipSafetyPrompt: "請以資深製程工程師角度，審查目前步驟與整份 SOP 是否有遺漏的安全禁忌、易裝反／漏鎖／損壞零件的防呆風險，並提供可直接貼上的注意事項文字。",
+    aiChipLogicLabel: "流程與術語檢查",
+    aiChipLogicPrompt: "請檢查整份 SOP 的步驟順序邏輯是否連貫，以及前後步驟的工具、規格、中英文專有名詞是否一致。",
     aiInputPlaceholder: "輸入問題，按 Enter 送出（Shift+Enter 換行）…",
     aiSend: "送出",
     aiThinking: "思考中…",
@@ -783,8 +801,8 @@ export const I18N = {
     polishAutoFilledSuffix: " (Auto-extracted: {fields})",
     polishAndTranslateToast: "Polished Chinese & updated English translation",
     polishPartialWarnToast: "Chinese polished, but translation failed: {msg}",
-    stepTitleZhRequired: "Please enter a Chinese step title",
-    stepSavedHint: 'Saved. Click "Generate English translation?" to update English fields.',
+    stepTitleZhRequired: "Please enter a step title (Chinese or English)",
+    stepSavedHint: 'Saved. Click "Generate English translation?" to update bilingual fields.',
     stepSavedEditorToast: "Step saved",
     unsavedBadge: "Unsaved changes",
     unsavedDiscardTitle: "Unsaved Changes",
@@ -815,7 +833,7 @@ export const I18N = {
     translateCheckItemsBtn: "AI Translate Checklist",
     translatingCheckItemsBtn: "Translating checklist…",
     checkItemsEmptyForTranslate: "Add at least one self-check item first",
-    checkItemLabelRequired: "Row {row}: Chinese label is required",
+    checkItemLabelRequired: "Row {row}: Chinese or English label is required",
     checkItemsSavedToast: "Saved {count} check item(s)",
     checkItemsSaveFailedToast: "Failed to save check items: {msg}",
     checkItemsTranslatedToast: "Translated and saved {count} check item(s)",
@@ -850,8 +868,26 @@ export const I18N = {
     // AI Assistant
     aiAssistant: "AI Assistant",
     aiClose: "Close",
+    aiClearChat: "Clear Chat",
+    aiClearConfirmTitle: "Clear AI Chat History",
+    aiClearConfirmMsg: "Clear all saved conversation messages for this SOP?",
+    aiClearDoneToast: "Chat history cleared",
+    aiRefDraft: "Ref: Draft",
+    aiRefPublished: "Ref: Published v{rev}",
+    aiFocusStep: "Focus: Step {seq}",
+    aiCopyBtn: "Copy",
+    aiCopiedToast: "Copied to clipboard",
     aiInputLabel: "Ask AI Assistant",
     aiEmptyTip: "Ask anything about steps, tools, specs, or warnings in this SOP.",
+    aiEditorEmptyTip: "I'm reading the live Draft. Use the quick actions below to audit this SOP, suggest self-check items, or review safety risks.",
+    aiChipAuditLabel: "Audit SOP",
+    aiChipAuditPrompt: "Please audit the entire SOP draft: list any steps missing tools, specs/torque, safety warnings, bilingual translations, or self-check items/tolerances, prioritized by importance.",
+    aiChipCheckLabel: "Suggest Check Items",
+    aiChipCheckPrompt: "For the current focus step (or the overall SOP if none is selected), suggest concrete self-check items including item name, type (bool/number/photo/text), unit, and recommended tolerance range.",
+    aiChipSafetyLabel: "Safety & Poka-Yoke",
+    aiChipSafetyPrompt: "As a senior process engineer, review the current step and SOP for missing safety warnings, assembly error risks, or part-damage hazards, and draft concise warning text ready to paste.",
+    aiChipLogicLabel: "Logic & Terms",
+    aiChipLogicPrompt: "Review the SOP step sequence for logical gaps and verify consistency of tools, specs, and mechanical terminology across steps.",
     aiInputPlaceholder: "Ask a question… (Enter to send, Shift+Enter for newline)",
     aiSend: "Send",
     aiThinking: "Thinking…",
@@ -1222,15 +1258,15 @@ export function applyI18nToDom(root = typeof document !== "undefined" ? document
   }
 }
 
-/** SOP 雙語欄位取用：lang=zh 取 *_zh；lang=en 取 *_en（空時 fallback *_zh）。 */
+/** SOP 雙語欄位取用：lang=zh 優先 *_zh（空時 fallback *_en）；lang=en 優先 *_en（空時 fallback *_zh）。 */
 export function pickLang(obj, field) {
   if (!obj) return "";
-  const zh = obj[`${field}_zh`] ?? "";
+  const rawZh = obj[`${field}_zh`];
+  const rawEn = obj[`${field}_en`];
+  const zh = typeof rawZh === "string" ? rawZh : (rawZh ?? "");
+  const en = typeof rawEn === "string" ? rawEn : (rawEn ?? "");
   if (currentLang === "en") {
-    const en = obj[`${field}_en`];
-    if (typeof en === "string" && en.trim()) {
-      return en;
-    }
+    return typeof en === "string" && en.trim() ? en : zh;
   }
-  return zh;
+  return typeof zh === "string" && zh.trim() ? zh : en;
 }
