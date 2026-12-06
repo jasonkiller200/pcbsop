@@ -4,6 +4,7 @@
 並整合多人 SOP 授權檢查與付費授權 AI 權限（ai_enabled / expires_at）。
 """
 import json
+import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -18,6 +19,21 @@ from app.models.database import get_db
 bp = Blueprint("ai", __name__)
 
 MAX_HISTORY_MESSAGES = 20
+
+_THINK_BLOCK_RE = re.compile(r"<(?:think|thought)>[\s\S]*?</(?:think|thought)>", re.IGNORECASE)
+_THINK_CLOSE_RE = re.compile(r"</(?:think|thought)>", re.IGNORECASE)
+
+
+def _strip_thinking(text: str) -> str:
+    """移除模型輸出中夾帶的思考過程（含 <think>...</think> 或無起始標籤僅有 </think> 的 Qwen3 格式）。"""
+    if not isinstance(text, str):
+        return ""
+    cleaned = _THINK_BLOCK_RE.sub("", text)
+    # 若 prompt 模板已自帶起始 <think>，模型輸出會直接以思考內容開頭並以 </think> 結尾
+    parts = _THINK_CLOSE_RE.split(cleaned)
+    if len(parts) > 1:
+        cleaned = parts[-1]
+    return cleaned.strip()
 
 
 def _db() -> str:
@@ -164,7 +180,8 @@ def _call_vllm(messages: list) -> str:
     content = data["choices"][0]["message"]["content"]
     if not isinstance(content, str) or not content.strip():
         raise ValueError("AI 回覆內容為空")
-    return content.strip()
+    cleaned = _strip_thinking(content)
+    return cleaned or content.strip()
 
 
 @bp.post("/api/ai/sessions")
@@ -237,7 +254,15 @@ def list_messages(session_id):
             "WHERE session_id = ? ORDER BY id ASC",
             (session_id,),
         ).fetchall()
-        return jsonify([dict(r) for r in rows])
+        out = []
+        for r in rows:
+            item = dict(r)
+            if item.get("role") == "assistant" and isinstance(item.get("content"), str):
+                cleaned = _strip_thinking(item["content"])
+                if cleaned:
+                    item["content"] = cleaned
+            out.append(item)
+        return jsonify(out)
 
 
 @bp.delete("/api/ai/sessions/<int:session_id>/messages")

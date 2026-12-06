@@ -253,7 +253,13 @@ def test_ai_editor_mode_reads_draft_focus_step_lang_and_clear(client, monkeypatc
         payload = json.loads(req.data.decode("utf-8"))
         captured["messages"] = payload["messages"]
         return _FakeResp(
-            json.dumps({"choices": [{"message": {"content": "Step 2 looks clear."}}]}).encode("utf-8")
+            json.dumps({
+                "choices": [{
+                    "message": {
+                        "content": "Internal reasoning here...\n</think>\n\nStep 2 looks clear."
+                    }
+                }]
+            }).encode("utf-8")
         )
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
@@ -270,6 +276,8 @@ def test_ai_editor_mode_reads_draft_focus_step_lang_and_clear(client, monkeypatc
     )
     assert r.status_code == 200
     body = r.get_json()
+    assert body["content"] == "Step 2 looks clear."
+    assert "</think>" not in body["content"]
     assert body["source_revision"] == 0
     sys_prompt = captured["messages"][0]["content"]
     assert "Draft (Editing)" in sys_prompt

@@ -22,8 +22,16 @@ function renderInlineMd(escapedLine) {
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 }
 
+function stripThinking(rawText) {
+  let s = String(rawText || "");
+  s = s.replace(/<(?:think|thought)>[\s\S]*?<\/(?:think|thought)>/gi, "");
+  const parts = s.split(/<\/(?:think|thought)>/i);
+  if (parts.length > 1) s = parts[parts.length - 1];
+  return s.trim();
+}
+
 function renderMarkdownSafe(rawText) {
-  const escaped = escapeHtml(String(rawText || ""));
+  const escaped = escapeHtml(stripThinking(rawText));
   const lines = escaped.split(/\r?\n/);
   const out = [];
   let inCode = false;
