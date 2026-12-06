@@ -1,4 +1,7 @@
-"""Gmail 郵件通知、忘記密碼 6 位數 OTP 防刷/防暴力破解、個人信箱綁定與後台郵件設定測試。"""
+"""Gmail / Hermes Webhook 郵件通知、忘記密碼 6 位數 OTP 防刷/防暴力破解、個人信箱綁定與後台郵件設定測試。"""
+import hashlib
+import hmac
+import json
 import re
 
 import pytest
@@ -12,18 +15,20 @@ from app.services import mailer
 def mail_spy(monkeypatch):
     sent = []
 
-    def fake_send_sync(to_email, subject, text_body, html_body=None, timeout=15.0):
+    def fake_send_sync(to_email, subject, text_body, html_body=None, timeout=None, event_type="email", meta=None):
         sent.append(
             {
                 "to": to_email,
                 "subject": subject,
                 "text": text_body,
                 "html": html_body,
+                "event_type": event_type,
+                "meta": meta or {},
             }
         )
 
-    def fake_send_async(to_email, subject, text_body, html_body=None):
-        fake_send_sync(to_email, subject, text_body, html_body=html_body)
+    def fake_send_async(to_email, subject, text_body, html_body=None, event_type="email", meta=None):
+        fake_send_sync(to_email, subject, text_body, html_body=html_body, event_type=event_type, meta=meta)
 
     monkeypatch.setattr(mailer, "send_email_sync", fake_send_sync)
     monkeypatch.setattr(mailer, "send_email_async", fake_send_async)
@@ -215,3 +220,118 @@ def test_logged_in_bind_email_and_otp_password_change(client, mail_spy):
 
     client.post("/api/logout")
     assert client.post("/api/login", json={"username": "ralf", "password": "otpchanged888"}).status_code == 200
+
+
+def test_hermes_webhook_hmac_v2_delivery_and_config(client, monkeypatch):
+    _login(client)
+    secret = "hermes_super_secret_key_9999"
+
+    # 不支援的 provider → 400
+    assert client.put("/api/admin/mail-config", json={"provider": "carrier_pigeon"}).status_code == 400
+
+    # 切換為 Hermes Webhook 模式並儲存設定（回傳須遮蔽 secret）
+    r_cfg = client.put(
+        "/api/admin/mail-config",
+        json={
+            "enabled": True,
+            "provider": "webhook",
+            "webhook_url": "http://127.0.0.1:9000/hooks/mail",
+            "webhook_secret": secret,
+            "admin_notify_email": "ops@factory.tw",
+            "sender_name": "PCB SOP Bot",
+        },
+    )
+    assert r_cfg.status_code == 200
+    cfg_pub = r_cfg.get_json()
+    assert cfg_pub["provider"] == "webhook"
+    assert cfg_pub["ready"] is True
+    assert cfg_pub["has_webhook_secret"] is True
+    assert secret not in str(cfg_pub)
+    assert cfg_pub["masked_webhook_secret"].endswith("9999")
+
+    # 空白 webhook_secret 儲存時應維持原本密鑰
+    r_keep = client.put(
+        "/api/admin/mail-config",
+        json={"webhook_secret": "", "sender_name": "PCB SOP Bot v2"},
+    )
+    assert r_keep.status_code == 200
+    assert r_keep.get_json()["ready"] is True
+
+    captured = []
+
+    class _FakeResp:
+        status = 200
+
+        def read(self):
+            return b'{"ok":true}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        captured.append(
+            {
+                "url": req.full_url,
+                "method": req.get_method(),
+                "headers": {k.lower(): v for k, v in req.header_items()},
+                "body": req.data,
+                "timeout": timeout,
+            }
+        )
+        return _FakeResp()
+
+    monkeypatch.setattr(mailer.urllib.request, "urlopen", fake_urlopen)
+
+    # 1. 測試信透過 Hermes Webhook 送出，驗證 Generic HMAC V2 簽章與 event_type="test"
+    r_test = client.post("/api/admin/mail-test", json={})
+    assert r_test.status_code == 200
+    assert len(captured) == 1
+    req0 = captured[0]
+    assert req0["url"] == "http://127.0.0.1:9000/hooks/mail"
+    assert req0["method"] == "POST"
+    assert req0["timeout"] == 30.0
+
+    ts = req0["headers"]["x-webhook-timestamp"]
+    sig = req0["headers"]["x-webhook-signature-v2"]
+    assert ts.isdigit()
+    expected_sig = hmac.new(
+        secret.encode("utf-8"),
+        ts.encode("utf-8") + b"." + req0["body"],
+        hashlib.sha256,
+    ).hexdigest()
+    assert sig == expected_sig
+    assert "authorization" not in req0["headers"]
+
+    payload0 = json.loads(req0["body"].decode("utf-8"))
+    assert payload0["event_type"] == "test"
+    assert payload0["to"] == "ops@factory.tw"
+    assert payload0["sender_name"] == "PCB SOP Bot v2"
+    assert payload0["meta"]["to"] == "ops@factory.tw"
+    assert payload0["text"] and payload0["html"]
+
+    # 2. 驗證碼 OTP 透過 Hermes Webhook 送出（event_type="otp" 與 meta.username / meta.code / meta.purpose）
+    r_otp = client.post(
+        "/api/me/email/send-code",
+        json={"purpose": "verify_email", "email": "boss@factory.tw"},
+    )
+    assert r_otp.status_code == 200
+    assert len(captured) == 2
+    payload1 = json.loads(captured[1]["body"].decode("utf-8"))
+    assert payload1["event_type"] == "otp"
+    assert payload1["to"] == "boss@factory.tw"
+    assert payload1["meta"]["username"] == "ralf"
+    assert payload1["meta"]["purpose"] == "verify_email"
+    assert re.fullmatch(r"\d{6}", payload1["meta"]["code"])
+
+    # 3. Webhook 端點不可達時回 503
+    def boom(req, timeout=None):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(mailer.urllib.request, "urlopen", boom)
+    r_fail = client.post("/api/admin/mail-test", json={})
+    assert r_fail.status_code == 503
+    assert "Webhook" in r_fail.get_json()["error"]
+

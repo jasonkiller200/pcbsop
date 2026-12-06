@@ -617,25 +617,37 @@ function renderPermissionsTabHtml() {
 function renderMailTabHtml() {
   const c = cachedMailCfg || {
     enabled: false,
+    provider: "smtp",
     ready: false,
     smtp_host: "smtp.gmail.com",
     smtp_port: 587,
     smtp_user: "",
     has_password: false,
     masked_password: "",
+    webhook_url: "",
+    has_webhook_secret: false,
+    masked_webhook_secret: "",
     sender_name: "PCB 鑽孔機裝配 SOP 系統",
     admin_notify_email: "",
     notify_on_register: true,
     notify_on_approve: true,
   };
 
+  const isWebhook = (c.provider || "smtp") === "webhook";
+  const readyLabel = isWebhook ? t("adminMailStatusWebhookReady") : t("adminMailStatusReady");
   const statusPill = c.ready
-    ? `<span class="status-pill st-active">${icon("checkCircle", 13)} ${escapeHtml(t("adminMailStatusReady"))}</span>`
+    ? `<span class="status-pill st-active">${icon("checkCircle", 13)} ${escapeHtml(readyLabel)}</span>`
     : `<span class="status-pill st-pending">${escapeHtml(t("adminMailStatusOff"))}</span>`;
 
   const passHint = c.has_password
     ? `<span class="muted" style="font-size:12px;font-weight:400">${escapeHtml(
         t("adminMailPassKeepHint", { masked: c.masked_password })
+      )}</span>`
+    : "";
+
+  const wsecHint = c.has_webhook_secret
+    ? `<span class="muted" style="font-size:12px;font-weight:400">${escapeHtml(
+        t("adminMailPassKeepHint", { masked: c.masked_webhook_secret })
       )}</span>`
     : "";
 
@@ -650,23 +662,43 @@ function renderMailTabHtml() {
       </div>
 
       <div class="admin-form-grid">
-        <label>
+        <label class="admin-form-full">
+          <span>${escapeHtml(t("adminMailProviderLabel"))}</span>
+          <select id="adm-mail-provider">
+            <option value="smtp" ${!isWebhook ? "selected" : ""}>${escapeHtml(t("adminMailProviderSmtp"))}</option>
+            <option value="webhook" ${isWebhook ? "selected" : ""}>${escapeHtml(t("adminMailProviderWebhook"))}</option>
+          </select>
+        </label>
+
+        <label class="adm-smtp-field${isWebhook ? " hidden" : ""}">
           <span>${escapeHtml(t("adminMailHostLabel"))}</span>
-          <input id="adm-mail-host" value="${escapeHtml(c.smtp_host || "smtp.gmail.com")}" required>
+          <input id="adm-mail-host" value="${escapeHtml(c.smtp_host || "smtp.gmail.com")}" ${isWebhook ? "" : "required"}>
         </label>
-        <label>
+        <label class="adm-smtp-field${isWebhook ? " hidden" : ""}">
           <span>${escapeHtml(t("adminMailPortLabel"))}</span>
-          <input type="number" id="adm-mail-port" value="${escapeHtml(String(c.smtp_port || 587))}" required>
+          <input type="number" id="adm-mail-port" value="${escapeHtml(String(c.smtp_port || 587))}" ${isWebhook ? "" : "required"}>
         </label>
-        <label>
+        <label class="adm-smtp-field${isWebhook ? " hidden" : ""}">
           <span>${escapeHtml(t("adminMailUserLabel"))}</span>
           <input type="email" id="adm-mail-user" value="${escapeHtml(c.smtp_user || "")}" placeholder="example@gmail.com">
         </label>
-        <label>
+        <label class="adm-smtp-field${isWebhook ? " hidden" : ""}">
           <span>${escapeHtml(t("adminMailPassLabel"))}</span>
           <input type="password" id="adm-mail-pass" placeholder="${escapeHtml(t("adminMailPassPlaceholder"))}" autocomplete="new-password">
           ${passHint}
         </label>
+
+        <label class="admin-form-full adm-webhook-field${isWebhook ? "" : " hidden"}">
+          <span>${escapeHtml(t("adminMailWebhookUrlLabel"))}</span>
+          <input type="url" id="adm-mail-webhook-url" value="${escapeHtml(c.webhook_url || "")}" placeholder="${escapeHtml(t("adminMailWebhookUrlPlaceholder"))}">
+        </label>
+        <label class="admin-form-full adm-webhook-field${isWebhook ? "" : " hidden"}">
+          <span>${escapeHtml(t("adminMailWebhookSecretLabel"))}</span>
+          <input type="password" id="adm-mail-webhook-secret" placeholder="${escapeHtml(t("adminMailWebhookSecretPlaceholder"))}" autocomplete="new-password">
+          ${wsecHint}
+          <span class="muted" style="font-size:12px;font-weight:400">${escapeHtml(t("adminMailWebhookHint"))}</span>
+        </label>
+
         <label>
           <span>${escapeHtml(t("adminMailSenderLabel"))}</span>
           <input id="adm-mail-sender" value="${escapeHtml(c.sender_name || "")}">
@@ -859,16 +891,31 @@ export function renderAdminPanel() {
     });
   } else if (activeSubtab === "mail") {
     const mailForm = root.querySelector("#adm-mail-form");
+    const providerSel = root.querySelector("#adm-mail-provider");
     const saveBtn = root.querySelector("#adm-mail-save-btn");
     const testBtn = root.querySelector("#adm-mail-test-btn");
     const testLabel = root.querySelector("#adm-mail-test-label");
 
+    const syncProviderVisibility = () => {
+      const isWebhook = providerSel && providerSel.value === "webhook";
+      root.querySelectorAll(".adm-smtp-field").forEach((el) => el.classList.toggle("hidden", isWebhook));
+      root.querySelectorAll(".adm-webhook-field").forEach((el) => el.classList.toggle("hidden", !isWebhook));
+      const hostInp = root.querySelector("#adm-mail-host");
+      const portInp = root.querySelector("#adm-mail-port");
+      if (hostInp) hostInp.required = !isWebhook;
+      if (portInp) portInp.required = !isWebhook;
+    };
+    if (providerSel) providerSel.addEventListener("change", syncProviderVisibility);
+
     const collectMailBody = () => ({
       enabled: root.querySelector("#adm-mail-enabled").checked,
+      provider: providerSel ? providerSel.value : "smtp",
       smtp_host: root.querySelector("#adm-mail-host").value.trim(),
       smtp_port: Number(root.querySelector("#adm-mail-port").value || 587),
       smtp_user: root.querySelector("#adm-mail-user").value.trim(),
       app_password: root.querySelector("#adm-mail-pass").value,
+      webhook_url: root.querySelector("#adm-mail-webhook-url").value.trim(),
+      webhook_secret: root.querySelector("#adm-mail-webhook-secret").value,
       sender_name: root.querySelector("#adm-mail-sender").value.trim(),
       admin_notify_email: root.querySelector("#adm-mail-admin-to").value.trim(),
       notify_on_register: root.querySelector("#adm-mail-notify-reg").checked,
