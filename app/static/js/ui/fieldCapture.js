@@ -41,6 +41,66 @@ let translateAllBusy = false;
 
 const $ = (id) => document.getElementById(id);
 
+// ── Temporary debugging (investigating mobile album photo preview; delete after diagnosis) ─────────────────────────────
+const DEBUG_BUILD = "20261207-dbg1";
+const debugRenderedUrls = new Set();
+
+function debugReport(payload) {
+  try {
+    fetch("/api/debug-capture", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ build: DEBUG_BUILD, ...payload }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
+
+async function debugProbeFile(file, source) {
+  try {
+    const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+    const head32 = Array.from(head).map((b) => b.toString(16).padStart(2, "0")).join(" ");
+    const imgTest = await new Promise((r) => {
+      const im = new Image();
+      im.onload = () => r({ ok: true, w: im.naturalWidth, h: im.naturalHeight });
+      im.onerror = () => r({ ok: false });
+      setTimeout(() => r({ ok: null, timeout: true }), 6000);
+      im.src = URL.createObjectURL(file);
+    });
+    let bmpTest = null;
+    try {
+      const b = await createImageBitmap(file);
+      bmpTest = { ok: true, w: b.width, h: b.height };
+    } catch (e) {
+      bmpTest = { ok: false, error: String(e) };
+    }
+    debugReport({
+      stage: "probe",
+      source,
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      head32,
+      imgTest,
+      bmpTest,
+    });
+  } catch (e) {
+    debugReport({ stage: "probe-error", source, error: String(e) });
+  }
+}
+
+if (typeof window !== "undefined") {
+  debugReport({
+    stage: "load",
+    path: window.location.pathname,
+    ua: navigator.userAgent,
+    secure: window.isSecureContext,
+    swActive: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
+  });
+}
+
 export async function confirmDiscardIfDirty() {
   if (!isStepEditorDirty()) return true;
   const discard = await confirmModal({
@@ -824,7 +884,31 @@ function renderCapturePreviews() {
       </div>
     `;
 
-    card.querySelector(".ed-photo-img-wrap img").addEventListener("click", () => openLightbox(entry.url));
+    const imgEl = card.querySelector(".ed-photo-img-wrap img");
+    imgEl.addEventListener("click", () => openLightbox(entry.url));
+    // 臨時偵錯：圖片解碼成功/失敗回報（同一 URL 只報一次）
+    if (!debugRenderedUrls.has(entry.url)) {
+      debugRenderedUrls.add(entry.url);
+      const t0 = performance.now();
+      imgEl.addEventListener("load", () =>
+        debugReport({
+          stage: "render",
+          ok: true,
+          name: entry.file && entry.file.name,
+          w: imgEl.naturalWidth,
+          h: imgEl.naturalHeight,
+          ms: Math.round(performance.now() - t0),
+        })
+      );
+      imgEl.addEventListener("error", () =>
+        debugReport({
+          stage: "render",
+          ok: false,
+          name: entry.file && entry.file.name,
+          ms: Math.round(performance.now() - t0),
+        })
+      );
+    }
 
     const priBtn = card.querySelector(".cap-photo-primary");
     if (priBtn) {
@@ -923,12 +1007,28 @@ function appendCaptureFiles(fileList) {
 
 if (photoInput) {
   photoInput.addEventListener("change", () => {
+    const files = Array.from(photoInput.files || []);
+    debugReport({
+      stage: "change",
+      source: "camera",
+      count: files.length,
+      files: files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
+    });
+    files.forEach((f) => debugProbeFile(f, "camera"));
     appendCaptureFiles(photoInput.files);
     photoInput.value = "";
   });
 }
 if (galleryInput) {
   galleryInput.addEventListener("change", () => {
+    const files = Array.from(galleryInput.files || []);
+    debugReport({
+      stage: "change",
+      source: "album",
+      count: files.length,
+      files: files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
+    });
+    files.forEach((f) => debugProbeFile(f, "album"));
     appendCaptureFiles(galleryInput.files);
     galleryInput.value = "";
   });
