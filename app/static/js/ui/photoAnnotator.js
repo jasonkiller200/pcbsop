@@ -463,7 +463,10 @@ export async function openPhotoAnnotator({ src, initialAnnotation = null, onSave
   backdrop.innerHTML = `
     <div class="ann-dialog" role="dialog" aria-modal="true" aria-labelledby="ann-dialog-title">
       <div class="ann-head">
-        <h3 id="ann-dialog-title" class="ann-title">${icon("edit", 17)}<span class="ann-title-text">${escapeHtml(t("annModalTitle"))}</span></h3>
+        <div class="ann-head-top">
+          <h3 id="ann-dialog-title" class="ann-title">${icon("edit", 17)}<span class="ann-title-text">${escapeHtml(t("annModalTitle"))}</span></h3>
+          <button type="button" id="ann-close-btn" class="ann-close-btn" aria-label="${escapeHtml(t("closeBtnLabel"))}" title="${escapeHtml(t("closeBtnLabel"))}">${icon("x", 18)}</button>
+        </div>
         <div class="ann-head-actions">
           <button type="button" id="ann-edit-text-btn" class="ann-act-btn hidden" title="${escapeHtml(t("annEditTextBtn"))}" aria-label="${escapeHtml(t("annEditTextBtn"))}">${icon("type", 16)}<span class="ann-act-label">${escapeHtml(t("annEditTextBtn"))}</span></button>
           <button type="button" id="ann-del-sel-btn" class="ann-act-btn ann-del-sel-btn" title="${escapeHtml(t("annDeleteSelected"))}" aria-label="${escapeHtml(t("annDeleteSelected"))}" disabled>${icon("trash", 16)}<span class="ann-act-label ann-lbl-full">${escapeHtml(t("annDeleteSelected"))}</span><span class="ann-act-label ann-lbl-short">${escapeHtml(t("annDeleteSelectedShort"))}</span></button>
@@ -471,7 +474,6 @@ export async function openPhotoAnnotator({ src, initialAnnotation = null, onSave
           <button type="button" id="ann-undo-btn" class="ann-act-btn" title="${escapeHtml(t("annUndo"))}" aria-label="${escapeHtml(t("annUndo"))}" disabled>${icon("undo", 16)}<span class="ann-act-label">${escapeHtml(t("annUndo"))}</span></button>
           <button type="button" id="ann-redo-btn" class="ann-act-btn" title="${escapeHtml(t("annRedo"))}" aria-label="${escapeHtml(t("annRedo"))}" disabled>${icon("redo", 16)}<span class="ann-act-label">${escapeHtml(t("annRedo"))}</span></button>
           <button type="button" id="ann-clear-btn" class="ann-act-btn" title="${escapeHtml(t("annClear"))}" aria-label="${escapeHtml(t("annClear"))}" disabled>${icon("eraser", 16)}<span class="ann-act-label ann-lbl-full">${escapeHtml(t("annClear"))}</span><span class="ann-act-label ann-lbl-short">${escapeHtml(t("annClearShort"))}</span></button>
-          <button type="button" id="ann-close-btn" class="ann-close-btn" aria-label="${escapeHtml(t("closeBtnLabel"))}" title="${escapeHtml(t("closeBtnLabel"))}">${icon("x", 18)}</button>
         </div>
       </div>
 
@@ -506,10 +508,50 @@ export async function openPhotoAnnotator({ src, initialAnnotation = null, onSave
   `;
 
   document.body.appendChild(backdrop);
+  document.body.classList.add("ann-open");
 
   const dialog = backdrop.querySelector(".ann-dialog");
+  const stage = backdrop.querySelector(".ann-stage");
   const canvas = backdrop.querySelector("#ann-canvas");
   const ctx = canvas.getContext("2d");
+
+  /** 依目前可視視窗同步手機端滿版位置，避免網址列／鍵盤造成模態偏移。 */
+  function syncViewportBox() {
+    const vv = window.visualViewport;
+    if (vv) {
+      backdrop.style.setProperty("--ann-vvh", `${Math.round(vv.height)}px`);
+      backdrop.style.setProperty("--ann-vvt", `${Math.round(vv.offsetTop)}px`);
+      backdrop.style.setProperty("--ann-vvw", `${Math.round(vv.width)}px`);
+      backdrop.style.setProperty("--ann-vvl", `${Math.round(vv.offsetLeft)}px`);
+    }
+  }
+
+  /** 精準依畫布區可用寬高置中縮放 canvas，避免手機端 flex 溢出或偏移。 */
+  function fitCanvasToStage() {
+    if (!stage || !canvas.width || !canvas.height) return;
+    const cs = getComputedStyle(stage);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const availW = Math.max(40, stage.clientWidth - padX);
+    const availH = Math.max(40, stage.clientHeight - padY);
+    const scale = Math.min(availW / canvas.width, availH / canvas.height);
+    canvas.style.width = `${Math.max(1, Math.floor(canvas.width * scale))}px`;
+    canvas.style.height = `${Math.max(1, Math.floor(canvas.height * scale))}px`;
+  }
+
+  const onViewportChange = () => {
+    syncViewportBox();
+    fitCanvasToStage();
+  };
+  syncViewportBox();
+  window.addEventListener("resize", onViewportChange);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", onViewportChange);
+    window.visualViewport.addEventListener("scroll", onViewportChange);
+  }
+  const stageObserver =
+    typeof ResizeObserver === "function" ? new ResizeObserver(() => fitCanvasToStage()) : null;
+  if (stageObserver && stage) stageObserver.observe(stage);
   const editTextBtn = backdrop.querySelector("#ann-edit-text-btn");
   const delSelBtn = backdrop.querySelector("#ann-del-sel-btn");
   const undoBtn = backdrop.querySelector("#ann-undo-btn");
@@ -542,7 +584,8 @@ export async function openPhotoAnnotator({ src, initialAnnotation = null, onSave
 
   function renderCanvas({ includeCropOverlay = true, includeSelectionOverlay = true } = {}) {
     const st = curState();
-    if (canvas.width !== st.baseCanvas.width || canvas.height !== st.baseCanvas.height) {
+    const dimChanged = canvas.width !== st.baseCanvas.width || canvas.height !== st.baseCanvas.height;
+    if (dimChanged) {
       canvas.width = st.baseCanvas.width;
       canvas.height = st.baseCanvas.height;
     }
@@ -566,6 +609,9 @@ export async function openPhotoAnnotator({ src, initialAnnotation = null, onSave
     }
     if (includeCropOverlay && currentTool === "crop" && cropRect) {
       drawCropOverlay(ctx, cropRect, scaleRef);
+    }
+    if (dimChanged) {
+      fitCanvasToStage();
     }
   }
 
@@ -1136,6 +1182,13 @@ export async function openPhotoAnnotator({ src, initialAnnotation = null, onSave
   function closeEditor() {
     if (saving) return;
     document.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("resize", onViewportChange);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener("resize", onViewportChange);
+      window.visualViewport.removeEventListener("scroll", onViewportChange);
+    }
+    if (stageObserver) stageObserver.disconnect();
+    document.body.classList.remove("ann-open");
     backdrop.remove();
     if (prevFocus && document.contains(prevFocus)) {
       prevFocus.focus();
@@ -1245,5 +1298,6 @@ export async function openPhotoAnnotator({ src, initialAnnotation = null, onSave
 
   syncToolbarState();
   renderCanvas();
+  fitCanvasToStage();
   closeBtn.focus();
 }

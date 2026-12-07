@@ -754,7 +754,10 @@ button.bento-stat-card.active {
 
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: var(--modal-vvt, 0px);
+  left: 0;
+  right: 0;
+  height: var(--modal-vvh, 100dvh);
   z-index: 300;
   background: rgba(2, 6, 23, 0.62);
   backdrop-filter: blur(3px);
@@ -762,6 +765,8 @@ button.bento-stat-card.active {
   align-items: center;
   justify-content: center;
   padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .modal-card {
   width: 100%;

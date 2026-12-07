@@ -38,6 +38,19 @@ function openDialog({ title, message, confirmText, cancelText, danger = false, p
 
     document.body.appendChild(backdrop);
 
+    const syncModalViewport = () => {
+      const vv = window.visualViewport;
+      if (vv) {
+        backdrop.style.setProperty("--modal-vvh", `${Math.round(vv.height)}px`);
+        backdrop.style.setProperty("--modal-vvt", `${Math.round(vv.offsetTop)}px`);
+      }
+    };
+    syncModalViewport();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncModalViewport);
+      window.visualViewport.addEventListener("scroll", syncModalViewport);
+    }
+
     const card = backdrop.querySelector(".modal-card");
     const cancelBtn = backdrop.querySelector("#app-modal-cancel");
     const confirmBtn = backdrop.querySelector("#app-modal-confirm");
@@ -48,6 +61,10 @@ function openDialog({ title, message, confirmText, cancelText, danger = false, p
       if (settled) return;
       settled = true;
       document.removeEventListener("keydown", onKeyDown, true);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener("resize", syncModalViewport);
+        window.visualViewport.removeEventListener("scroll", syncModalViewport);
+      }
       backdrop.remove();
       if (prevFocus && typeof prevFocus.focus === "function" && document.contains(prevFocus)) {
         prevFocus.focus();
