@@ -80,15 +80,15 @@ function renderSopStats(sops) {
   strip.classList.remove("hidden");
   strip.innerHTML = `
     <div class="bento-stat-card">
-      <div class="bento-stat-top"><span>${escapeHtml(t("statTotalSops"))}</span>${icon("layers", 15)}</div>
+      <div class="bento-stat-top"><span>${escapeHtml(t("statTotalSops"))}</span></div>
       <div class="bento-stat-val">${total}</div>
     </div>
     <div class="bento-stat-card tone-emerald">
-      <div class="bento-stat-top"><span>${escapeHtml(t("statPublishedSops"))}</span>${icon("checkCircle", 15)}</div>
+      <div class="bento-stat-top"><span>${escapeHtml(t("statPublishedSops"))}</span></div>
       <div class="bento-stat-val">${published}</div>
     </div>
     <div class="bento-stat-card tone-warn">
-      <div class="bento-stat-top"><span>${escapeHtml(t("statDraftSops"))}</span>${icon("edit", 15)}</div>
+      <div class="bento-stat-top"><span>${escapeHtml(t("statDraftSops"))}</span></div>
       <div class="bento-stat-val">${drafts}</div>
     </div>
   `;

@@ -203,7 +203,7 @@ export function openPublishModal(sop, { showToast } = {}) {
         : t("publishInitialHeading");
 
     const aiBtnHtml = aiAllowed
-      ? `<button type="button" id="pub-ai-note-btn" class="btn-ai">${icon("sparkles", 14)}<span id="pub-ai-note-label">${escapeHtml(t("aiReleaseNoteBtn"))}</span></button>`
+      ? `<button type="button" id="pub-ai-note-btn" class="btn-ai">${icon("bot", 16)}<span id="pub-ai-note-label">${escapeHtml(t("aiReleaseNoteBtn"))}</span></button>`
       : `<span class="muted" style="font-size:12px">${escapeHtml(t("aiDisabledHint"))}</span>`;
 
     const html = `

@@ -586,7 +586,7 @@ function renderQuickChips() {
   chipsEl.innerHTML = getQuickChips()
     .map(
       (c) =>
-        `<button type="button" class="ai-quick-chip" data-chip-key="${c.key}" ${disabled ? "disabled" : ""}>${icon("sparkles", 12)}<span>${escapeHtml(c.label)}</span></button>`
+        `<button type="button" class="ai-quick-chip" data-chip-key="${c.key}" ${disabled ? "disabled" : ""}><span>${escapeHtml(c.label)}</span></button>`
     )
     .join("");
   chipsEl.querySelectorAll(".ai-quick-chip").forEach((btn) => {

@@ -374,11 +374,11 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       </div>
 
       <div class="editor-action-bar">
-        <button type="submit" id="ed-save-btn" class="btn-primary">${icon("save", 15)}<span>${escapeHtml(t("saveStepBtn"))}</span></button>
-        <button type="button" id="ed-polish-btn" class="btn-ghost">${icon("sparkles", 15)}<span>${escapeHtml(t("polishStepBtn"))}</span></button>
-        <button type="button" id="ed-polish-translate-btn" class="btn-accent-soft">${icon("sparkles", 15)}<span>${escapeHtml(t("polishAndTranslateBtn"))}</span></button>
+        <button type="submit" id="ed-save-btn" class="btn-primary">${icon("save", 16)}<span>${escapeHtml(t("saveStepBtn"))}</span></button>
+        <button type="button" id="ed-polish-btn" class="btn-ghost">${icon("edit", 16)}<span>${escapeHtml(t("polishStepBtn"))}</span></button>
+        <button type="button" id="ed-polish-translate-btn" class="btn-accent-soft">${icon("languages", 16)}<span>${escapeHtml(t("polishAndTranslateBtn"))}</span></button>
         <button type="button" id="ed-translate-btn" class="btn-accent-soft hidden">${escapeHtml(t("promptTranslateBtn"))}</button>
-        <button type="button" id="ed-translate-direct-btn" class="btn-ghost">${icon("languages", 15)}<span>${escapeHtml(t("translateStepBtn"))}</span></button>
+        <button type="button" id="ed-translate-direct-btn" class="btn-ghost">${icon("languages", 16)}<span>${escapeHtml(t("translateStepBtn"))}</span></button>
         <span id="ed-translate-status" class="translate-status-msg"></span>
       </div>
     </form>

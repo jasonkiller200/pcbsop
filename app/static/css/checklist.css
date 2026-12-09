@@ -1,53 +1,55 @@
 /* M3 裝配執行模式（模式 C）：工單清單、逐步檢視器、容差即時判定、工單詳情 */
 
 .checklist-view {
-  max-width: 860px;
+  max-width: 1120px;
 }
 
-/* 頂欄切換按鈕 & 語言切換（搭配深色工業控制台 Topbar） */
+/* 頂欄切換按鈕 & 語言切換（Nested radius: outer 8px - 4px padding = 4px inner） */
 .topbar {
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .topbar-right {
   flex-wrap: wrap;
 }
 .topbar-right .topbar-mode-nav .nav-btn {
-  padding: 5px 13px;
+  height: 28px;
+  padding: 0 var(--space-3);
   border: 1px solid transparent;
   background: transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   color: var(--topbar-muted);
 }
 .topbar-right .topbar-mode-nav .nav-btn:hover:not(.active) {
   background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  color: var(--topbar-text);
 }
 .topbar-right .topbar-mode-nav .nav-btn.active,
 .topbar-right .topbar-mode-nav .nav-btn.active:hover {
-  background: var(--color-accent);
-  border-color: rgba(110, 231, 183, 0.35);
+  background: #232325;
+  border-color: rgba(237, 237, 237, 0.14);
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 3px rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .lang-switcher {
   display: inline-flex;
-  padding: 2px;
+  padding: var(--space-1);
   border: 1px solid var(--topbar-border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--topbar-track-bg);
 }
 .topbar-right .lang-switcher .lang-btn {
-  padding: 4px 10px;
+  height: 28px;
+  padding: 0 var(--space-2);
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--topbar-muted);
   cursor: pointer;
 }
@@ -57,9 +59,9 @@
 }
 .topbar-right .lang-switcher .lang-btn.active,
 .topbar-right .lang-switcher .lang-btn.active:hover {
-  background: #334155;
+  background: #232325;
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 /* 工單清單頂部與篩選列 */
@@ -67,108 +69,99 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-3);
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-4);
 }
 .wo-list-head h2 {
-  font-size: 18px;
+  font-size: 20px;
+  font-weight: 600;
 }
 .wo-filter-bar {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: var(--space-4);
 }
 .wo-filter-btn {
-  padding: 6px 12px;
-  border-radius: 999px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--card);
   font-size: 13px;
-  color: var(--muted);
+  font-weight: 500;
+  color: var(--color-secondary);
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.wo-filter-btn:hover:not(.active) {
+  background: var(--color-muted-bg);
+  color: var(--color-text);
 }
 .wo-filter-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 /* 開工單表單 */
 .new-wo-form {
   background: var(--card);
   border: 1px solid var(--border);
-  border-top: 3px solid var(--color-primary);
-  border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 16px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   box-shadow: var(--shadow-card);
 }
 .new-wo-form label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-secondary);
 }
 .new-wo-form select,
 .new-wo-form input {
-  padding: 10px 12px;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
-  font-size: 15px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
   background: var(--color-input-bg);
   color: var(--color-text);
 }
 
-/* 工單卡片清單（左側 4px 狀態色條 + 迷你進度條） */
+/* 工單卡片清單 */
 .wo-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
 }
 .wo-card {
   position: relative;
-  overflow: hidden;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 14px 16px 14px 20px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-4);
   flex-wrap: wrap;
   box-shadow: var(--shadow-card);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, background-color 0.12s ease;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
-.wo-card::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: var(--color-border-strong);
-}
-.wo-card.wo-status-in_progress::before { background: var(--color-info); }
-.wo-card.wo-status-passed::before { background: var(--color-accent-bright); }
-.wo-card.wo-status-failed::before { background: var(--color-danger-fg); }
-
 .wo-card:hover {
   border-color: var(--color-border-strong);
-  box-shadow: var(--shadow-card-hover);
-  transform: translateY(-1px);
+  background: var(--color-surface-subtle);
 }
 .wo-card:active {
   background: var(--color-muted-bg);
-  transform: translateY(0);
 }
 .wo-card-main {
   flex: 1;
@@ -177,36 +170,37 @@
 .wo-card-top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  margin-bottom: 5px;
+  margin-bottom: var(--space-1);
 }
 .wo-id-tag {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  color: var(--color-info-text);
-  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-accent);
+  font-size: 13px;
 }
 .wo-serial-tag {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--color-secondary);
 }
 .wo-card-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  font-size: 15.5px;
-  font-weight: 700;
-  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: var(--space-2);
 }
 .wo-card-meta-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 .wo-card-meta {
@@ -217,31 +211,29 @@
 }
 .wo-mini-progress {
   width: 72px;
-  height: 6px;
-  border-radius: 999px;
+  height: 4px;
+  border-radius: 2px;
   background: var(--color-muted-bg);
-  border: 1px solid var(--color-border);
   overflow: hidden;
   flex-shrink: 0;
 }
 .wo-mini-fill {
   height: 100%;
   background: var(--color-accent-bright);
-  border-radius: 999px;
 }
 .wo-card-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
-/* 工單狀態徽章 */
+/* 工單狀態標籤 */
 .wo-badge {
   display: inline-block;
   font-size: 12px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 999px;
+  font-weight: 500;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
   white-space: nowrap;
 }
 .wo-badge-in_progress {
@@ -286,9 +278,9 @@
 .exec-progress-box {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
   box-shadow: var(--shadow-card);
 }
 .exec-progress-top {
@@ -296,34 +288,32 @@
   align-items: center;
   justify-content: space-between;
   font-size: 14px;
-  font-weight: 600;
-  margin-bottom: 8px;
+  font-weight: 500;
+  margin-bottom: var(--space-2);
 }
 .progress-track {
   width: 100%;
-  height: 10px;
-  background: var(--bg);
-  border-radius: 999px;
+  height: 8px;
+  background: var(--color-muted-bg);
+  border-radius: var(--radius-sm);
   overflow: hidden;
-  border: 1px solid var(--border);
 }
 .progress-fill {
   height: 100%;
   background: var(--color-accent-bright);
-  transition: width 0.2s ease;
 }
 .step-pills {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  margin-top: 10px;
+  margin-top: var(--space-3);
 }
 .step-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
-  border-radius: var(--radius-pill);
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-strong);
   background: var(--color-muted-bg);
   font-family: var(--font-mono);
@@ -331,6 +321,7 @@
   font-size: 12px;
   cursor: pointer;
   color: var(--color-text);
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 .step-pill.checked {
   background: var(--color-success-bg);
@@ -352,13 +343,12 @@
 .exec-step-card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-top: 3px solid var(--color-primary);
-  border-radius: 14px;
-  padding: 18px;
-  margin-bottom: 16px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
   box-shadow: var(--shadow-card);
 }
 .exec-hero-photo {

@@ -270,19 +270,19 @@ function renderListView() {
   const statsHtml = `
     <div class="bento-stats-grid cols-4">
       <button type="button" class="bento-stat-card${statusFilter === "" ? " active" : ""}" data-status="" aria-pressed="${statusFilter === "" ? "true" : "false"}">
-        <div class="bento-stat-top"><span>${escapeHtml(t("statTotalWorkOrders"))}</span>${icon("clipboard", 15)}</div>
+        <div class="bento-stat-top"><span>${escapeHtml(t("statTotalWorkOrders"))}</span></div>
         <div class="bento-stat-val">${woSummary.total}</div>
       </button>
       <button type="button" class="bento-stat-card tone-info${statusFilter === "in_progress" ? " active" : ""}" data-status="in_progress" aria-pressed="${statusFilter === "in_progress" ? "true" : "false"}">
-        <div class="bento-stat-top"><span>${escapeHtml(t("status_in_progress"))}</span>${icon("activity", 15)}</div>
+        <div class="bento-stat-top"><span>${escapeHtml(t("status_in_progress"))}</span></div>
         <div class="bento-stat-val">${woSummary.in_progress}</div>
       </button>
       <button type="button" class="bento-stat-card tone-emerald${statusFilter === "passed" ? " active" : ""}" data-status="passed" aria-pressed="${statusFilter === "passed" ? "true" : "false"}">
-        <div class="bento-stat-top"><span>${escapeHtml(t("status_passed"))}</span>${icon("checkCircle", 15)}</div>
+        <div class="bento-stat-top"><span>${escapeHtml(t("status_passed"))}</span></div>
         <div class="bento-stat-val">${woSummary.passed}</div>
       </button>
       <button type="button" class="bento-stat-card tone-danger${statusFilter === "failed" ? " active" : ""}" data-status="failed" aria-pressed="${statusFilter === "failed" ? "true" : "false"}">
-        <div class="bento-stat-top"><span>${escapeHtml(t("status_failed"))}</span>${icon("alert", 15)}</div>
+        <div class="bento-stat-top"><span>${escapeHtml(t("status_failed"))}</span></div>
         <div class="bento-stat-val">${woSummary.failed}</div>
       </button>
     </div>`;

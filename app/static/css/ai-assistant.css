@@ -16,13 +16,13 @@
   min-height: 360px;
   background: var(--card);
   border: 1px solid var(--color-border-strong, var(--border));
-  border-radius: 14px;
-  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.1);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-elevated);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   pointer-events: auto;
-  animation: aiPopIn 0.16s ease-out;
+  animation: aiPopIn var(--dur-mid) var(--ease-out);
 }
 
 .ai-drawer.is-interacting {
@@ -56,12 +56,12 @@
 }
 
 .ai-drawer-head {
-  padding: 12px 14px;
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-3);
   background: var(--card);
   flex-shrink: 0;
   cursor: grab;
@@ -99,9 +99,9 @@
 .ai-drawer-title-wrap h3 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 15.5px;
-  font-weight: 700;
+  gap: var(--space-2);
+  font-size: 15px;
+  font-weight: 600;
   color: var(--color-text);
   margin: 0;
 }
@@ -117,21 +117,21 @@
 .ai-drawer-ctx-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 6px;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
 }
 
 .ai-ctx-pill {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  font-weight: 600;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
   background: var(--color-muted-bg);
   border: 1px solid var(--color-border);
-  color: var(--color-muted);
+  color: var(--color-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -374,8 +374,8 @@
 .ai-quick-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 14px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--border);
   background: var(--color-surface-subtle);
   flex-shrink: 0;
@@ -384,19 +384,21 @@
 .ai-quick-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
   font-size: 12px;
-  font-weight: 600;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-info-border);
-  background: var(--color-info-bg);
-  color: var(--color-info-text);
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  color: var(--color-text);
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 
 .ai-quick-chip:hover:not(:disabled) {
-  background: var(--color-info-bg-hover);
+  background: var(--color-muted-bg);
+  border-color: var(--color-secondary);
 }
 
 .ai-quick-chip:disabled {
@@ -562,16 +564,18 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 12px;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-2) var(--space-3);
   background: var(--color-info-bg);
   color: var(--color-info-text);
   border: 1px solid var(--color-info-border);
   border-radius: var(--radius-md);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 
 .btn-ai:hover {
@@ -612,10 +616,9 @@
     max-height: 100%;
     border: none;
     border-top: 1px solid var(--border);
-    border-radius: 18px 18px 0 0;
-    box-shadow: 0 -10px 32px rgba(15, 23, 42, 0.24);
-    animation: aiSlideUpMobile 0.2s ease-out;
-    transition: height 0.2s ease, border-radius 0.2s ease;
+    border-radius: 16px 16px 0 0;
+    box-shadow: var(--shadow-elevated);
+    animation: aiSlideUpMobile var(--dur-mid) var(--ease-out);
   }
 
   .ai-drawer.is-expanded {

@@ -466,9 +466,9 @@ function renderUsersTabHtml() {
           const aiText = u.ai_enabled !== false ? "AI: ON" : "AI: OFF";
 
           const metaParts = [
-            u.email ? `✉️ ${escapeHtml(u.email)}` : "",
-            u.org_name ? `🏢 ${escapeHtml(u.org_name)}` : "",
-            u.contact_info ? `📞 ${escapeHtml(u.contact_info)}` : "",
+            u.email ? `<span class="admin-meta-item">${icon("mail", 14)}<span>${escapeHtml(u.email)}</span></span>` : "",
+            u.org_name ? `<span class="admin-meta-item">${icon("building", 14)}<span>${escapeHtml(u.org_name)}</span></span>` : "",
+            u.contact_info ? `<span class="admin-meta-item">${icon("phone", 14)}<span>${escapeHtml(u.contact_info)}</span></span>` : "",
             `${escapeHtml(t("adminRoleLabel"))}: ${escapeHtml(t(`role_${u.role}`))}`,
             `${escapeHtml(t("adminExpiresLabel").split("（")[0].split("(")[0].trim())}: ${escapeHtml(expText)}`,
             `SOP: ${escapeHtml(maxText)}`,
@@ -741,21 +741,21 @@ export function renderAdminPanel() {
     <div class="view-head">
       <h2>${escapeHtml(t("modeAdminTitle"))}</h2>
     </div>
-    <div class="bento-stats-grid" style="margin-bottom:16px">
+    <div class="bento-stats-grid cols-4">
       <div class="bento-stat-card">
-        <div class="bento-stat-top"><span>${escapeHtml(t("adminStatUsers"))}</span>${icon("users", 15)}</div>
+        <div class="bento-stat-top"><span>${escapeHtml(t("adminStatUsers"))}</span></div>
         <div class="bento-stat-val">${totalUsers}</div>
       </div>
       <div class="bento-stat-card tone-warn">
-        <div class="bento-stat-top"><span>${escapeHtml(t("adminStatPending"))}</span>${icon("clock", 15)}</div>
+        <div class="bento-stat-top"><span>${escapeHtml(t("adminStatPending"))}</span></div>
         <div class="bento-stat-val">${pendingUsers}</div>
       </div>
       <div class="bento-stat-card tone-emerald">
-        <div class="bento-stat-top"><span>${escapeHtml(t("adminStatActive"))}</span>${icon("checkCircle", 15)}</div>
+        <div class="bento-stat-top"><span>${escapeHtml(t("adminStatActive"))}</span></div>
         <div class="bento-stat-val">${activeUsers}</div>
       </div>
       <div class="bento-stat-card">
-        <div class="bento-stat-top"><span>${escapeHtml(t("adminStatSops"))}</span>${icon("layers", 15)}</div>
+        <div class="bento-stat-top"><span>${escapeHtml(t("adminStatSops"))}</span></div>
         <div class="bento-stat-val">${totalSops}</div>
       </div>
     </div>
