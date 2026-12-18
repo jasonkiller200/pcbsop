@@ -27,7 +27,7 @@
   --color-surface-subtle: #f4f4f5;
   --color-input-bg: #ffffff;
   --color-text: #171717;
-  --color-muted: #737373;
+  --color-muted: #5c5c60;
   --color-muted-bg: #f4f4f5;
   --color-muted-bg-hover: #e4e4e7;
   --color-border: rgba(23, 23, 23, 0.09);
@@ -139,7 +139,7 @@
   --color-surface-subtle: #0f0f10;
   --color-input-bg: #141415;
   --color-text: #ededed;
-  --color-muted: #85858b;
+  --color-muted: #9a9aa2;
   --color-muted-bg: #232325;
   --color-muted-bg-hover: #2c2c2f;
   --color-border: rgba(237, 237, 237, 0.08);
@@ -419,6 +419,32 @@ button.bento-stat-card.active {
   top: calc(var(--space-4) + env(safe-area-inset-top));
   right: calc(var(--space-4) + env(safe-area-inset-right));
   z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.login-lang-switcher {
+  display: inline-flex;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  box-shadow: var(--shadow-card);
+}
+.login-lang-switcher .lang-btn {
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.login-lang-switcher .lang-btn.active {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 .login-theme-btn {
   width: 40px;
@@ -698,7 +724,7 @@ button.bento-stat-card.active {
     order: 10;
     width: 100%;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
     gap: var(--space-1);
     padding: var(--space-1);
   }

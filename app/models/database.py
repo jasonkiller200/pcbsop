@@ -210,10 +210,15 @@ CREATE TABLE IF NOT EXISTS sync_mutations (
 
 
 @contextmanager
-def get_db(db_path: str):
+def get_db(db_path: str, immediate: bool = False):
     """短命 SQLite 連線：進入時開啟，離開時 commit（異常時 rollback）並關閉。"""
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(
+        db_path,
+        timeout=30.0,
+        isolation_level="IMMEDIATE" if immediate else "",
+    )
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
@@ -284,6 +289,9 @@ def init_db(db_path: str) -> None:
     if parent:
         os.makedirs(parent, exist_ok=True)
     with get_db(db_path) as conn:
+        if db_path != ":memory:":
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
         conn.executescript(SCHEMA)
         version = _current_version(conn)
         if version < SCHEMA_VERSION:
@@ -292,3 +300,16 @@ def init_db(db_path: str) -> None:
                 "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
             )
+        # 補齊常用查詢索引（idempotent）
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sops_owner ON sops(owner_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sop_steps_sop ON sop_steps(sop_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_work_orders_op_status ON work_orders(operator_id, status)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_sessions_sop_user ON ai_sessions(sop_id, user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_messages_session ON ai_messages(session_id, id)")
+        try:
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower "
+                "ON users(LOWER(email)) WHERE email IS NOT NULL"
+            )
+        except sqlite3.IntegrityError:
+            pass

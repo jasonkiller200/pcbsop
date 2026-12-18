@@ -41,68 +41,32 @@ let translateAllBusy = false;
 
 const $ = (id) => document.getElementById(id);
 
-// ── Temporary debugging (investigating mobile album photo preview; delete after diagnosis) ─────────────────────────────
-const DEBUG_BUILD = "20261207-dbg1";
-const debugRenderedUrls = new Set();
-
-function debugReport(payload) {
-  try {
-    fetch("/api/debug-capture", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ build: DEBUG_BUILD, ...payload }),
-      keepalive: true,
-    }).catch(() => {});
-  } catch {
-    /* ignore */
-  }
+function hasUnsavedCapture() {
+  const titleEl = $("capture-title");
+  const contentEl = $("capture-content");
+  return Boolean(
+    (titleEl && titleEl.value.trim()) ||
+    (contentEl && contentEl.value.trim()) ||
+    currentPhotos.length > 0
+  );
 }
 
-async function debugProbeFile(file, source) {
-  try {
-    const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
-    const head32 = Array.from(head).map((b) => b.toString(16).padStart(2, "0")).join(" ");
-    const imgTest = await new Promise((r) => {
-      const im = new Image();
-      im.onload = () => r({ ok: true, w: im.naturalWidth, h: im.naturalHeight });
-      im.onerror = () => r({ ok: false });
-      setTimeout(() => r({ ok: null, timeout: true }), 6000);
-      im.src = URL.createObjectURL(file);
-    });
-    let bmpTest = null;
-    try {
-      const b = await createImageBitmap(file);
-      bmpTest = { ok: true, w: b.width, h: b.height };
-    } catch (e) {
-      bmpTest = { ok: false, error: String(e) };
-    }
-    debugReport({
-      stage: "probe",
-      source,
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      head32,
-      imgTest,
-      bmpTest,
-    });
-  } catch (e) {
-    debugReport({ stage: "probe-error", source, error: String(e) });
-  }
+export function hasUnsavedEditorOrCapture() {
+  return isStepEditorDirty() || hasUnsavedCapture();
 }
 
 if (typeof window !== "undefined") {
-  debugReport({
-    stage: "load",
-    path: window.location.pathname,
-    ua: navigator.userAgent,
-    secure: window.isSecureContext,
-    swActive: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
+  window.__pcbsopHasUnsavedWork = hasUnsavedEditorOrCapture;
+  window.addEventListener("beforeunload", (e) => {
+    if (hasUnsavedEditorOrCapture()) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
   });
 }
 
 export async function confirmDiscardIfDirty() {
-  if (!isStepEditorDirty()) return true;
+  if (!hasUnsavedEditorOrCapture()) return true;
   const discard = await confirmModal({
     title: t("unsavedDiscardTitle"),
     message: t("unsavedDiscardMsg"),
@@ -791,6 +755,7 @@ function initVoice() {
   const getTargetInterim = () => (voiceTarget === "title" ? titleInterimEl : contentInterimEl);
 
   dictation = createDictation({
+    getLang,
     onState: (on) => {
       if (!on) {
         voiceTarget = null;
@@ -824,6 +789,12 @@ function initVoice() {
       status.textContent = t("voiceUnsupported");
       if (titleBtn) titleBtn.disabled = true;
       if (contentBtn) contentBtn.disabled = true;
+    },
+    onError: (code) => {
+      const msg = code === "not-allowed" || code === "service-not-allowed"
+        ? (getLang() === "en" ? "Microphone permission denied" : "麥克風權限被拒絕，請檢查瀏覽器設定")
+        : (getLang() === "en" ? `Voice input error (${code})` : `語音辨識發生錯誤（${code}）`);
+      showToast(msg, true);
     },
   });
 
@@ -886,29 +857,6 @@ function renderCapturePreviews() {
 
     const imgEl = card.querySelector(".ed-photo-img-wrap img");
     imgEl.addEventListener("click", () => openLightbox(entry.url));
-    // 臨時偵錯：圖片解碼成功/失敗回報（同一 URL 只報一次）
-    if (!debugRenderedUrls.has(entry.url)) {
-      debugRenderedUrls.add(entry.url);
-      const t0 = performance.now();
-      imgEl.addEventListener("load", () =>
-        debugReport({
-          stage: "render",
-          ok: true,
-          name: entry.file && entry.file.name,
-          w: imgEl.naturalWidth,
-          h: imgEl.naturalHeight,
-          ms: Math.round(performance.now() - t0),
-        })
-      );
-      imgEl.addEventListener("error", () =>
-        debugReport({
-          stage: "render",
-          ok: false,
-          name: entry.file && entry.file.name,
-          ms: Math.round(performance.now() - t0),
-        })
-      );
-    }
 
     const priBtn = card.querySelector(".cap-photo-primary");
     if (priBtn) {
@@ -1007,28 +955,12 @@ function appendCaptureFiles(fileList) {
 
 if (photoInput) {
   photoInput.addEventListener("change", () => {
-    const files = Array.from(photoInput.files || []);
-    debugReport({
-      stage: "change",
-      source: "camera",
-      count: files.length,
-      files: files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
-    });
-    files.forEach((f) => debugProbeFile(f, "camera"));
     appendCaptureFiles(photoInput.files);
     photoInput.value = "";
   });
 }
 if (galleryInput) {
   galleryInput.addEventListener("change", () => {
-    const files = Array.from(galleryInput.files || []);
-    debugReport({
-      stage: "change",
-      source: "album",
-      count: files.length,
-      files: files.map((f) => ({ name: f.name, type: f.type, size: f.size })),
-    });
-    files.forEach((f) => debugProbeFile(f, "album"));
     appendCaptureFiles(galleryInput.files);
     galleryInput.value = "";
   });
@@ -1050,13 +982,19 @@ async function postStep(fd) {
   return res.json();
 }
 
+let captureSubmitting = false;
+
 $("capture-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!currentSop) return;
+  if (!currentSop || captureSubmitting) return;
   const title = $("capture-title").value.trim();
   const content = $("capture-content").value.trim();
   if (!title) return;
   if (dictation) dictation.stop();
+
+  captureSubmitting = true;
+  const submitBtn = e.target.querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
 
   const client_uuid = uuid();
   let createdStep = null;
@@ -1064,12 +1002,20 @@ $("capture-form").addEventListener("submit", async (e) => {
   const queueCaptureOffline = async () => {
     await outboxAdd({
       id: client_uuid,
+      userId: state.me ? state.me.id : null,
       sopId: currentSop.id,
       title,
       content,
+      lang: getLang(),
+      photoEntries: currentPhotos.map((entry, idx) => ({
+        file: entry.file,
+        baseFile: entry.baseFile && entry.baseFile !== entry.file ? entry.baseFile : null,
+        name: (entry.file && entry.file.name) || `step_${idx + 1}.jpg`,
+        annotation: entry.annotation || null,
+      })),
       photos: currentPhotos.map((entry) => entry.file),
       photo: currentPhotos[0] ? currentPhotos[0].file : null,
-      photoName: "step.jpg",
+      photoName: (currentPhotos[0] && currentPhotos[0].file && currentPhotos[0].file.name) || "step.jpg",
       createdAt: new Date().toISOString(),
     });
     refreshOutboxBar();
@@ -1108,6 +1054,9 @@ $("capture-form").addEventListener("submit", async (e) => {
   } catch (err) {
     showToast(t("addStepFailedToast", { msg: err.message }), true);
     return;
+  } finally {
+    captureSubmitting = false;
+    if (submitBtn) submitBtn.disabled = false;
   }
 
   e.target.reset();
@@ -1123,10 +1072,14 @@ $("capture-form").addEventListener("submit", async (e) => {
 // outbox
 export function refreshOutboxBar() {
   outboxGetAll()
-    .then((items) => {
+    .then((allItems) => {
+      const uid = state.me ? state.me.id : null;
+      const items = allItems.filter((it) => it.userId == null || uid == null || it.userId === uid);
       state.outboxCount = items.length;
       $("outbox-bar").classList.toggle("hidden", items.length === 0);
-      $("outbox-count").textContent = t("outboxPending", { count: items.length });
+      const failedCount = items.filter((it) => it.status === "failed").length;
+      const baseText = t("outboxPending", { count: items.length });
+      $("outbox-count").textContent = failedCount > 0 ? `${baseText} (${failedCount} failed)` : baseText;
     })
     .catch(() => {});
 }
@@ -1135,21 +1088,30 @@ export function setOnOutboxSynced(fn) {
   onOutboxSynced = fn;
 }
 
-export async function runOutboxSync() {
-  const before = (await outboxGetAll().catch(() => [])).length;
-  const result = (await syncOutbox()) || {};
-  refreshOutboxBar();
-  const after = (await outboxGetAll().catch(() => [])).length;
-  if (before > 0 && after < before) {
-    showToast(t("syncDoneToast"));
-  } else if (result.failedStatus === 401) {
-    showToast(t("syncAuthExpiredToast"), true);
-  }
-  if (currentSop && before > 0 && after < before) {
-    await openSop(currentSop.id).catch(() => {});
-  }
-  if (onOutboxSynced && before > 0 && after < before) {
-    await onOutboxSynced();
+export async function runOutboxSync({ retryFailed = false } = {}) {
+  const syncBtn = $("outbox-sync-btn");
+  if (syncBtn) syncBtn.disabled = true;
+  try {
+    const uid = state.me ? state.me.id : null;
+    const before = (await outboxGetAll().catch(() => [])).length;
+    const result = (await syncOutbox({ userId: uid, retryFailed })) || {};
+    refreshOutboxBar();
+    const after = (await outboxGetAll().catch(() => [])).length;
+    if (before > 0 && after < before) {
+      showToast(t("syncDoneToast"));
+    } else if (result.failedStatus === 401) {
+      showToast(t("syncAuthExpiredToast"), true);
+    } else if (result.quarantined > 0 && result.lastError) {
+      showToast(result.lastError, true);
+    }
+    if (currentSop && before > 0 && after < before) {
+      await openSop(currentSop.id).catch(() => {});
+    }
+    if (onOutboxSynced && before > 0 && after < before) {
+      await onOutboxSynced();
+    }
+  } finally {
+    if (syncBtn) syncBtn.disabled = false;
   }
 }
 
@@ -1159,7 +1121,7 @@ export function initOutbox() {
     return;
   }
   outboxWired = true;
-  $("outbox-sync-btn").addEventListener("click", () => runOutboxSync());
+  $("outbox-sync-btn").addEventListener("click", () => runOutboxSync({ retryFailed: true }));
   refreshOutboxBar();
 }
 
@@ -1172,16 +1134,18 @@ window.addEventListener("langchange", () => {
   renderSopHeader();
   renderEngineBadge();
   renderSteps();
-  const active = (state.steps || []).find((s) => s.id === state.selectedStepId) || null;
-  renderStepEditor(active, {
-    onStepUpdated: (updated) => {
-      const idx = (state.steps || []).findIndex((s) => s.id === updated.id);
-      if (idx >= 0) state.steps[idx] = updated;
-      renderSteps();
-    },
-    onOpenLightbox: openLightbox,
-    showToast,
-  });
+  if (!isStepEditorDirty()) {
+    const active = (state.steps || []).find((s) => s.id === state.selectedStepId) || null;
+    renderStepEditor(active, {
+      onStepUpdated: (updated) => {
+        const idx = (state.steps || []).findIndex((s) => s.id === updated.id);
+        if (idx >= 0) state.steps[idx] = updated;
+        renderSteps();
+      },
+      onOpenLightbox: openLightbox,
+      showToast,
+    });
+  }
   syncVoiceButtonsUi();
 });
 

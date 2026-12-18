@@ -286,7 +286,7 @@ function ensureDrawer() {
           <button type="button" id="ai-drawer-close" class="ai-drawer-close" aria-label="Close">${icon("x", 16)}</button>
         </div>
       </div>
-      <div id="ai-chat-body" class="ai-chat-body"></div>
+      <div id="ai-chat-body" class="ai-chat-body" role="log" aria-live="polite"></div>
       <div id="ai-quick-chips" class="ai-quick-chips hidden"></div>
       <form id="ai-input-form" class="ai-input-bar">
         <textarea id="ai-input-box" class="ai-input-box" rows="2"></textarea>
@@ -332,6 +332,7 @@ function ensureDrawer() {
 
   document.addEventListener("keydown", (e) => {
     if (!drawerEl || drawerEl.classList.contains("hidden")) return;
+    if (document.querySelector(".modal-backdrop")) return;
     if (e.key === "Escape") {
       e.preventDefault();
       closeAiDrawer();

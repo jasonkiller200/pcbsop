@@ -362,6 +362,9 @@ def add_step(sop_id):
             photo_names, client_uuid, user_id=g.user["id"],
             title_en=title_en, content_en=content_en,
         )
+    except sop_model.ConflictError as e:
+        delete_media(photo_names + extra_bases)
+        return jsonify(error=str(e)), 409
     except ValueError as e:
         delete_media(photo_names + extra_bases)
         return jsonify(error=str(e)), 404
@@ -445,6 +448,8 @@ def update_step(step_id):
             ),
             409,
         )
+    except ValueError as e:
+        return jsonify(error=str(e)), 409
     if not ok:
         return jsonify(error="步驟不存在"), 404
     return jsonify(sop_model.get_step(_db(), step_id))
@@ -456,7 +461,10 @@ def delete_step(step_id):
     _sop_id, err = _require_step_edit(step_id)
     if err:
         return err
-    deleted, names = sop_model.delete_step(_db(), step_id, user_id=g.user["id"])
+    try:
+        deleted, names = sop_model.delete_step(_db(), step_id, user_id=g.user["id"])
+    except ValueError as e:
+        return jsonify(error=str(e)), 409
     if not deleted:
         return jsonify(error="步驟不存在"), 404
     cleanup_step_photo_files(names)
@@ -699,6 +707,12 @@ def replace_check_items(step_id):
             max_value = _parse_optional_float(raw.get("max_value"), "max_value")
         except ValueError as e:
             return jsonify(error=str(e)), 400
+        if min_value is not None and not (min_value == min_value and abs(min_value) != float("inf")):
+            return jsonify(error="min_value 須為有限數值"), 400
+        if max_value is not None and not (max_value == max_value and abs(max_value) != float("inf")):
+            return jsonify(error="max_value 須為有限數值"), 400
+        if min_value is not None and max_value is not None and min_value > max_value:
+            return jsonify(error="容差下限不可大於上限"), 400
         required = 1 if "required" not in raw else (1 if bool(raw["required"]) else 0)
         cleaned.append({
             "label_zh": label_zh,
@@ -716,6 +730,8 @@ def replace_check_items(step_id):
         )
     except LookupError as e:
         return jsonify(error=str(e)), 404
+    except ValueError as e:
+        return jsonify(error=str(e)), 409
     return jsonify(items=saved)
 
 

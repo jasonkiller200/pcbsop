@@ -1,7 +1,7 @@
 """Flask Application Factory。"""
 from datetime import timedelta
 import os
-from flask import Flask
+from flask import Flask, jsonify, request
 
 import config
 from .models.database import init_db
@@ -29,6 +29,10 @@ def _load_or_create_secret_key() -> str:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(key)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
     return key
 
 
@@ -39,11 +43,32 @@ def create_app() -> Flask:
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    if os.environ.get("PCB_SOP_COOKIE_SECURE", "").lower() in ("1", "true", "yes"):
+        app.config["SESSION_COOKIE_SECURE"] = True
+    app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024  # 32 MB 上傳上限
 
     os.makedirs(config.MEDIA_DIR, exist_ok=True)
     os.makedirs(config.BACKUP_DIR, exist_ok=True)
     init_db(config.DB_PATH)
     seed_admin(config.DB_PATH, config.DEFAULT_ADMIN_USERNAME, config.DEFAULT_ADMIN_PASSWORD)
+
+    @app.errorhandler(404)
+    def _api_404(err):
+        if request.path.startswith("/api/"):
+            return jsonify(error="找不到請求的資源"), 404
+        return err
+
+    @app.errorhandler(405)
+    def _api_405(err):
+        if request.path.startswith("/api/"):
+            return jsonify(error="不支援的 HTTP 方法"), 405
+        return err
+
+    @app.errorhandler(413)
+    def _api_413(err):
+        if request.path.startswith("/api/"):
+            return jsonify(error="上傳檔案超過大小上限（32 MB）"), 413
+        return err
 
     app.register_blueprint(page_bp)
     app.register_blueprint(api_bp)

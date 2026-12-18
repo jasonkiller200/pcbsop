@@ -105,20 +105,21 @@
     .ok { color: #15803d; font-weight: 700; }
     .photo-wrap { display: flex; flex-wrap: wrap; gap: 4px; }
     .print-thumb {
-      max-height: 68px;
-      max-width: 90px;
-      object-fit: cover;
+      max-height: 110px;
+      max-width: 140px;
+      object-fit: contain;
+      background: #f9fafb;
       border: 1px solid #d1d5db;
       border-radius: 3px;
     }
     .muted { color: #6b7280; }
     @media print {
-      body { background: #ffffff; }
+      body { background: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .print-toolbar { display: none !important; }
       .sheet { max-width: none; margin: 0; padding: 0; border: none; }
       table.steps-table thead { display: table-header-group; }
-      table.steps-table tr { break-inside: avoid; page-break-inside: avoid; }
-      .print-thumb { max-height: 60px; max-width: 80px; }
+      .photo-wrap, .ci-item { break-inside: avoid; page-break-inside: avoid; }
+      .print-thumb { max-height: 96px; max-width: 130px; }
     }
   </style>
 </head>
@@ -231,7 +232,11 @@
                         {{ cv.value_text }}{% if ci.unit %} {{ ci.unit }}{% endif %}{% if cv.passed == 0 %} (NG){% elif cv.passed == 1 %} (OK){% endif %}
                       </span>
                     {% elif ci.type == 'photo' %}
-                      <span>{{ cv.photo_name or cv.value_text or '—' }}</span>
+                      {% if cv.photo_name %}
+                        <div class="photo-wrap"><img class="print-thumb" src="/media/{{ cv.photo_name }}" alt="{{ ci.label_zh }}"></div>
+                      {% else %}
+                        <span>{{ cv.value_text or '—' }}</span>
+                      {% endif %}
                     {% else %}
                       <span>{{ cv.value_text or '—' }}</span>
                     {% endif %}

@@ -21,9 +21,12 @@ const MEDIA_CACHE = "pcbsop-media-v1";
 const MEDIA_MAX_ENTRIES = 300;
 const NETWORK_TIMEOUT_MS = 4000;
 
-// 不快取的即時 GET API 路徑
+// 不快取的即時／敏感 GET API 路徑
 const NO_CACHE_API_PATTERNS = [
   /^\/api\/health$/,
+  /^\/api\/me$/,
+  /^\/api\/users/,
+  /^\/api\/admin\//,
   /^\/api\/backup$/,
   /^\/api\/translate\/status$/,
   /\/export\.csv$/,

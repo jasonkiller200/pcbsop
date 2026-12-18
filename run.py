@@ -7,11 +7,26 @@ import os
 import socket
 import sys
 
+import config
 from app import create_app
-from config import BASE_DIR
 
-LOG_PATH = os.path.join(BASE_DIR, "server.log")
-PID_PATH = os.path.join(BASE_DIR, "server.pid")
+LOG_PATH = os.path.join(config.BASE_DIR, "server.log")
+PID_PATH = os.path.join(config.BASE_DIR, "server.pid")
+
+
+class _LoggerWriter:
+    """將 pythonw.exe 的 stdout/stderr 導向 logging，避免雙重開啟 server.log 破壞輪轉。"""
+
+    def __init__(self, level):
+        self._level = level
+
+    def write(self, msg):
+        text = (msg or "").rstrip()
+        if text:
+            logging.log(self._level, "%s", text)
+
+    def flush(self):
+        pass
 
 
 def _setup_logging() -> None:
@@ -23,13 +38,10 @@ def _setup_logging() -> None:
     root_logger.setLevel(logging.INFO)
     root_logger.addHandler(handler)
 
-    # 若以 pythonw.exe 執行（無主控台視窗），強制將 stdout / stderr 導向 server.log，
-    # 避免 Windows pythonw 緩衝區滿 4KB 時因無效 console handle 拋出 OSError 崩潰。
     is_pythonw = sys.executable.lower().endswith("pythonw.exe")
     if is_pythonw or sys.stdout is None or sys.stderr is None:
-        log_stream = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
-        sys.stdout = log_stream
-        sys.stderr = log_stream
+        sys.stdout = _LoggerWriter(logging.INFO)
+        sys.stderr = _LoggerWriter(logging.ERROR)
 
 
 def _is_port_in_use(port: int) -> bool:
@@ -42,8 +54,8 @@ app = create_app()
 
 if __name__ == "__main__":
     _setup_logging()
-    host = os.environ.get("HOST", "0.0.0.0")
-    port = int(os.environ.get("PORT", "8600"))
+    host = os.environ.get("HOST", config.HOST)
+    port = int(os.environ.get("PORT", str(config.PORT)))
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
 
     if not debug and _is_port_in_use(port):
@@ -56,16 +68,14 @@ if __name__ == "__main__":
     except OSError:
         pass
 
-    logging.info("PCB 鑽孔機裝配 SOP 系統啟動：http://localhost:%d (LAN: 0.0.0.0:%d, PID=%d)", port, port, os.getpid())
+    logging.info("PCB 鑽孔機裝配 SOP 系統啟動：http://localhost:%d (LAN: %s:%d, PID=%d)", port, host, port, os.getpid())
     try:
-        print(f"[PcbSop] Server running on http://localhost:{port} (0.0.0.0:{port})")
+        print(f"[PcbSop] Server running on http://localhost:{port} ({host}:{port})")
     except Exception:
         pass
 
     if debug:
-        # 除錯模式：Flask 開發伺服器（含 reloader，僅供開發，不建議長期運行）
         app.run(host=host, port=port, debug=debug, threaded=True)
     else:
-        # 生產模式：waitress 多執行緒 WSGI 伺服器（純 HTTP，對外安全連線由 Tailscale Serve 代理）
         from waitress import serve
         serve(app, host=host, port=port, threads=8)

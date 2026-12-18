@@ -203,8 +203,12 @@ def _send_via_webhook(
         hashlib.sha256,
     ).hexdigest()
 
+    webhook_url = (cfg.get("webhook_url") or "").strip()
+    if not (webhook_url.startswith("http://") or webhook_url.startswith("https://")):
+        raise RuntimeError("Webhook URL 僅允許 http:// 或 https:// 協定")
+
     req = urllib.request.Request(
-        cfg["webhook_url"],
+        webhook_url,
         data=body,
         headers={
             "Content-Type": "application/json",

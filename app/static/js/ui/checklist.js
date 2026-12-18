@@ -73,23 +73,25 @@ function fileToBase64(file) {
 
 function isStepUnlocked(steps, idx) {
   for (let i = 0; i < idx; i++) {
-    if (steps[i].status !== "checked") return false;
+    if (steps[i].status !== "checked" && steps[i].status !== "queued") return false;
   }
   return true;
 }
 
 function findNextStepIndex(steps) {
-  const idx = steps.findIndex((s) => s.status !== "checked");
+  const idx = steps.findIndex((s) => s.status !== "checked" && s.status !== "queued");
   return idx >= 0 ? idx : Math.max(0, steps.length - 1);
 }
 
 function isOutOfRange(ci, valStr) {
   if (ci.type !== "number") return false;
-  if (ci.min_value == null || ci.max_value == null) return false;
+  if (ci.min_value == null && ci.max_value == null) return false;
   if (valStr === "" || valStr == null) return false;
   const num = Number(valStr);
-  if (Number.isNaN(num)) return false;
-  return num < Number(ci.min_value) || num > Number(ci.max_value);
+  if (!Number.isFinite(num)) return false;
+  if (ci.min_value != null && num < Number(ci.min_value)) return true;
+  if (ci.max_value != null && num > Number(ci.max_value)) return true;
+  return false;
 }
 
 function countMissingRequired(step, draft) {
@@ -883,14 +885,21 @@ function renderExecView() {
         const queueOffline = async () => {
           await outboxAdd({
             id: clientUuid,
+            userId: state.me ? state.me.id : null,
             kind: "workorder_check",
             workOrderId: activeWo.id,
             stepId: step.step_id,
             payload,
             createdAt: new Date().toISOString(),
           });
+          step.status = "queued";
+          delete stepDrafts[step.step_id];
+          if (activeStepIdx < activeWo.steps.length - 1) {
+            activeStepIdx += 1;
+          }
           refreshOutboxBar();
           showToast(t("offlineQueuedToast"));
+          renderStepView();
         };
 
         if (!navigator.onLine) {
@@ -938,7 +947,9 @@ function renderExecView() {
   }
 
   // 結案按鈕（全部完成後）
+  let completeSubmitting = false;
   async function submitComplete(result, noteText) {
+    if (completeSubmitting) return;
     const okMsg = result === "passed" ? t("confirmPass") : t("confirmFail");
     const confirmed = await confirmModal({
       title: t("completeSectionTitle"),
@@ -948,6 +959,11 @@ function renderExecView() {
       danger: result !== "passed",
     });
     if (!confirmed) return;
+    completeSubmitting = true;
+    const pBtn = el.querySelector("#wo-pass-btn");
+    const fBtn = el.querySelector("#wo-fail-btn");
+    if (pBtn) pBtn.disabled = true;
+    if (fBtn) fBtn.disabled = true;
     try {
       activeWo = await api(`/api/work-orders/${activeWo.id}/complete`, {
         method: "POST",
@@ -959,6 +975,10 @@ function renderExecView() {
       renderDetailView();
     } catch (err) {
       showToast(t("submitFailed", { msg: err.message }), true);
+      if (pBtn) pBtn.disabled = false;
+      if (fBtn) fBtn.disabled = false;
+    } finally {
+      completeSubmitting = false;
     }
   }
 

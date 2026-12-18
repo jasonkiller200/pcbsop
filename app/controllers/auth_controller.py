@@ -132,7 +132,12 @@ def forgot_password():
 
     user_email = (row["email"] or "").strip() if "email" in row.keys() else ""
     if not user_email:
-        return jsonify(error="此帳號尚未綁定 Email 信箱，請聯絡系統管理員協助重設密碼"), 400
+        # 防帳號枚舉：無綁定信箱亦回相同成功結構，不洩漏帳號是否存在
+        return jsonify(
+            ok=True,
+            masked_email=None,
+            message="若該帳號已綁定有效信箱，6 位數驗證碼已寄出（10 分鐘內有效）",
+        )
 
     try:
         code = user_model.create_otp(_db(), row["id"], user_email, purpose="reset_password")
@@ -274,11 +279,10 @@ def verify_and_bind_my_email():
 
 
 @bp.put("/api/me/password")
+@login_required
 def change_password():
     """修改目前登入者密碼：支援『原密碼驗證 (current)』或『Email 6 碼驗證 (otp_code)』雙模式。"""
-    uid = session.get("user_id")
-    if not uid:
-        return jsonify(error="尚未登入"), 401
+    uid = g.user["id"]
     data = request.get_json(silent=True) or {}
     new = str(data.get("new", ""))
     otp_code = str(data.get("otp_code", "")).strip()

@@ -357,6 +357,9 @@ def _check_ai_edit_step(step_id: int):
         return None, (jsonify(error="步驟不存在"), 404)
     if not sop_model.can_edit_access(access):
         return None, (jsonify(error="無權限編輯此步驟"), 403)
+    sop_row = sop_model.get_sop(_db(), step["sop_id"])
+    if not sop_row or sop_row.get("draft_revision_id") != step.get("revision_id"):
+        return None, (jsonify(error="僅可編輯草稿修訂的步驟"), 409)
     return step, None
 
 

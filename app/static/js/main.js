@@ -191,7 +191,7 @@ function syncNavActive() {
 
 function syncLangButtons() {
   const lang = getLang();
-  langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
+  document.querySelectorAll(".lang-switcher .lang-btn, .login-lang-switcher .lang-btn").forEach((btn) => {
     const active = btn.dataset.lang === lang;
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
@@ -200,7 +200,9 @@ function syncLangButtons() {
   syncPwToggleUi();
   if (state.me) {
     const roleLabel = t(`role_${state.me.role}`);
-    meDisplay.textContent = `${state.me.display_name || state.me.username}（${roleLabel}）`;
+    meDisplay.textContent = lang === "en"
+      ? `${state.me.display_name || state.me.username} (${roleLabel})`
+      : `${state.me.display_name || state.me.username}（${roleLabel}）`;
   }
   topbarTitle.textContent =
     currentMode === "checklist"
@@ -212,7 +214,7 @@ function syncLangButtons() {
   renderLicenseBanner();
 }
 
-langSwitcher.querySelectorAll(".lang-btn").forEach((btn) => {
+document.querySelectorAll(".lang-switcher .lang-btn, .login-lang-switcher .lang-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     setLang(btn.dataset.lang);
   });
@@ -593,6 +595,8 @@ if (accountBtn) {
 }
 
 logoutBtn.addEventListener("click", async () => {
+  const ok = await confirmDiscardIfDirty();
+  if (!ok) return;
   try {
     await api("/api/logout", { method: "POST" });
   } catch { /* 忽略 */ }

@@ -1,5 +1,6 @@
 """SOP 主檔、修訂、權限矩陣、共同編輯軌跡、類 Git Diff/回滾與步驟 Model。"""
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 
@@ -26,7 +27,7 @@ class ConflictError(Exception):
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="microseconds")
 
 
 def _new_step_uid() -> str:
@@ -450,12 +451,14 @@ def add_step_to_draft(
     content_en: str = None,
 ):
     """加步驟到草稿修訂；回 (step_id, existed)。支援外籍同仁直接以英文建立步驟。"""
-    with get_db(db_path) as conn:
+    with get_db(db_path, immediate=True) as conn:
         if client_uuid:
             existing = conn.execute(
-                "SELECT id FROM sop_steps WHERE client_uuid = ?", (client_uuid,)
+                "SELECT id, sop_id FROM sop_steps WHERE client_uuid = ?", (client_uuid,)
             ).fetchone()
             if existing:
+                if existing["sop_id"] != sop_id:
+                    raise ConflictError("client_uuid 已屬於其他 SOP")
                 return existing["id"], True
         sop = conn.execute("SELECT * FROM sops WHERE id = ?", (sop_id,)).fetchone()
         if not sop:
@@ -520,11 +523,10 @@ def update_step(
 
     sets = [f"{k} = ?" for k in merged]
     args = list(merged.values())
-    with get_db(db_path) as conn:
-        row = conn.execute(
-            "SELECT sop_id, updated_at FROM sop_steps WHERE id = ?", (step_id,)
-        ).fetchone()
-        if not row:
+    with get_db(db_path, immediate=True) as conn:
+        try:
+            row = _get_editable_draft_step(conn, step_id)
+        except LookupError:
             return False
         if expected_updated_at and row["updated_at"] and row["updated_at"] != expected_updated_at:
             raise ConflictError("步驟已被其他協作者更新")
@@ -583,15 +585,16 @@ def _get_editable_draft_step(conn, step_id: int):
         "SELECT draft_revision_id FROM sops WHERE id = ?", (row["sop_id"],)
     ).fetchone()
     if not sop or sop["draft_revision_id"] != row["revision_id"]:
-        raise ValueError("僅可編輯草稿修訂的步驟照片")
+        raise ValueError("僅可編輯草稿修訂的步驟")
     return row
 
 
 def delete_step(db_path: str, step_id: int, user_id: int = None):
     """回 (deleted, photo_names)：僅回傳不再被其他修訂步驟引用的照片檔名。"""
-    with get_db(db_path) as conn:
-        row = conn.execute("SELECT * FROM sop_steps WHERE id = ?", (step_id,)).fetchone()
-        if not row:
+    with get_db(db_path, immediate=True) as conn:
+        try:
+            row = _get_editable_draft_step(conn, step_id)
+        except LookupError:
             return False, []
         sop_id = row["sop_id"]
         try:
@@ -719,10 +722,8 @@ def reorder_draft_steps(db_path: str, sop_id: int, order: list, user_id: int = N
 
 
 def replace_check_items(db_path: str, step_id: int, items: list, user_id: int = None) -> list:
-    with get_db(db_path) as conn:
-        step = conn.execute("SELECT id, sop_id FROM sop_steps WHERE id = ?", (step_id,)).fetchone()
-        if not step:
-            raise LookupError("步驟不存在")
+    with get_db(db_path, immediate=True) as conn:
+        step = _get_editable_draft_step(conn, step_id)
         conn.execute("DELETE FROM sop_check_items WHERE step_id = ?", (step_id,))
         for seq, item in enumerate(items, 1):
             conn.execute(
@@ -769,9 +770,10 @@ def apply_step_translation(
     warnings_zh=None,
     check_item_zh_updates: list = None,
 ) -> bool:
-    with get_db(db_path) as conn:
-        step = conn.execute("SELECT id, sop_id FROM sop_steps WHERE id = ?", (step_id,)).fetchone()
-        if not step:
+    with get_db(db_path, immediate=True) as conn:
+        try:
+            step = _get_editable_draft_step(conn, step_id)
+        except LookupError:
             return False
         sets, args = [], []
         for col, val in (
@@ -1359,3 +1361,62 @@ def get_published_sop(db_path: str, sop_id: int):
             "created_at": rev_row["created_at"],
             "steps": steps,
         }
+
+
+def can_user_access_media(db_path: str, user, filename: str, media_dir: str = None) -> bool:
+    """驗證登入使用者是否有權限存取指定 sop_media 檔名（跨租戶隔離）。"""
+    if not user or not filename:
+        return False
+    if user["role"] == "admin":
+        return True
+    uid = user["id"]
+    like_pat = f'%"{filename}"%'
+    with get_db(db_path) as conn:
+        # 1. SOP 步驟照片（草稿或歷史修訂）
+        sop_rows = conn.execute(
+            "SELECT DISTINCT sop_id FROM sop_steps WHERE photo_names LIKE ?",
+            (like_pat,),
+        ).fetchall()
+        for r in sop_rows:
+            if get_user_sop_access(db_path, r["sop_id"], user) not in (None, "none"):
+                return True
+
+        # 2. 工單步驟照片與自檢拍照項目
+        wo_rows = conn.execute(
+            """
+            SELECT DISTINCT w.id, w.sop_id, w.operator_id
+            FROM work_orders w
+            LEFT JOIN work_order_steps ws ON ws.work_order_id = w.id
+            LEFT JOIN work_order_check_values wc ON wc.work_order_step_id = ws.id
+            WHERE ws.photo_names LIKE ? OR wc.photo_name = ?
+            """,
+            (like_pat, filename),
+        ).fetchall()
+        for w in wo_rows:
+            if w["operator_id"] == uid or get_user_sop_access(db_path, w["sop_id"], user) not in (None, "none"):
+                return True
+
+        # 3. 標註側車檔（.ann.json）引用的原圖 base_photo
+        if media_dir and os.path.isdir(media_dir):
+            try:
+                for entry in os.listdir(media_dir):
+                    if not entry.endswith(".ann.json"):
+                        continue
+                    sidecar_path = os.path.join(media_dir, entry)
+                    try:
+                        with open(sidecar_path, "r", encoding="utf-8") as f:
+                            meta = json.load(f)
+                    except (OSError, ValueError):
+                        continue
+                    if meta.get("base_photo") == filename:
+                        parent_photo = entry[:-len(".ann.json")]
+                        p_rows = conn.execute(
+                            "SELECT DISTINCT sop_id FROM sop_steps WHERE photo_names LIKE ?",
+                            (f'%"{parent_photo}"%',),
+                        ).fetchall()
+                        for r in p_rows:
+                            if get_user_sop_access(db_path, r["sop_id"], user) not in (None, "none"):
+                                return True
+            except OSError:
+                pass
+    return False

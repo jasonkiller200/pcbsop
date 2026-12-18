@@ -419,23 +419,6 @@ async function openSopPermissionsModal(sop) {
 
 function renderUsersTabHtml() {
   const q = userSearchQuery.trim().toLowerCase();
-  const filtered = cachedUsers.filter((u) => {
-    if (userStatusFilter !== "all" && u.status !== userStatusFilter) return false;
-    if (!q) return true;
-    const hay = [
-      u.username,
-      u.display_name,
-      u.email,
-      u.org_name,
-      u.contact_info,
-      u.billing_note,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(q);
-  });
-
   const pendingCnt = cachedUsers.filter((u) => u.status === "pending").length;
   const pendingBanner =
     pendingCnt > 0
@@ -444,10 +427,24 @@ function renderUsersTabHtml() {
         )}</span></div>`
       : "";
 
-  const cardsHtml = filtered.length
-    ? filtered
+  const cardsHtml = cachedUsers.length
+    ? cachedUsers
         .map((u) => {
           const isSelf = state.me && u.id === state.me.id;
+          const hay = [
+            u.username,
+            u.display_name,
+            u.email,
+            u.org_name,
+            u.contact_info,
+            u.billing_note,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          const matchStatus = userStatusFilter === "all" || u.status === userStatusFilter;
+          const matchQuery = !q || hay.includes(q);
+          const hiddenCls = matchStatus && matchQuery ? "" : " hidden";
           const stCls =
             u.status === "pending"
               ? "st-pending"
@@ -495,7 +492,7 @@ function renderUsersTabHtml() {
             : "";
 
           return `
-            <div class="admin-user-card ${u.status === "pending" ? "is-pending" : ""}">
+            <div class="admin-user-card ${u.status === "pending" ? "is-pending" : ""}${hiddenCls}" data-search="${escapeHtml(hay)}" data-status="${escapeHtml(u.status)}">
               <div class="admin-item-main">
                 <div class="admin-item-head">
                   <span class="admin-item-title">${escapeHtml(u.display_name || u.username)}</span>
@@ -538,18 +535,14 @@ function renderUsersTabHtml() {
 
 function renderPermissionsTabHtml() {
   const q = sopSearchQuery.trim().toLowerCase();
-  const filtered = cachedSops.filter((s) => {
-    if (!q) return true;
-    const hay = [s.title_zh, s.title_en, s.machine_model, s.owner_name]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return hay.includes(q);
-  });
-
-  const cardsHtml = filtered.length
-    ? filtered
+  const cardsHtml = cachedSops.length
+    ? cachedSops
         .map((s) => {
+          const hay = [s.title_zh, s.title_en, s.machine_model, s.owner_name]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          const hiddenCls = !q || hay.includes(q) ? "" : " hidden";
           const isPub = s.status === "published" && Number(s.current_revision || 0) > 0;
           const revLabel = isPub
             ? t("sopStatusPublished", { rev: s.current_revision })
@@ -574,7 +567,7 @@ function renderPermissionsTabHtml() {
           ].join(" · ");
 
           return `
-            <div class="admin-sop-card">
+            <div class="admin-sop-card${hiddenCls}" data-search="${escapeHtml(hay)}">
               <div class="admin-item-main">
                 <div class="admin-item-head">
                   <span class="admin-item-title">${escapeHtml(pickLang(s, "title"))}</span>
@@ -792,24 +785,27 @@ export function renderAdminPanel() {
   });
 
   if (activeSubtab === "users") {
+    const applyUserFilter = () => {
+      const q = userSearchQuery.trim().toLowerCase();
+      root.querySelectorAll(".admin-user-card").forEach((card) => {
+        const hay = card.dataset.search || "";
+        const st = card.dataset.status || "";
+        const ok = (userStatusFilter === "all" || st === userStatusFilter) && (!q || hay.includes(q));
+        card.classList.toggle("hidden", !ok);
+      });
+    };
     const searchEl = root.querySelector("#adm-user-search");
     if (searchEl) {
       searchEl.addEventListener("input", () => {
-        const pos = searchEl.selectionStart;
         userSearchQuery = searchEl.value;
-        renderAdminPanel();
-        const nextEl = root.querySelector("#adm-user-search");
-        if (nextEl) {
-          nextEl.focus();
-          if (pos != null) nextEl.setSelectionRange(pos, pos);
-        }
+        applyUserFilter();
       });
     }
     const statusEl = root.querySelector("#adm-user-status-filter");
     if (statusEl) {
       statusEl.addEventListener("change", () => {
         userStatusFilter = statusEl.value;
-        renderAdminPanel();
+        applyUserFilter();
       });
     }
     const newBtn = root.querySelector("#adm-new-user-btn");
@@ -854,14 +850,12 @@ export function renderAdminPanel() {
     const sopSearch = root.querySelector("#adm-sop-search");
     if (sopSearch) {
       sopSearch.addEventListener("input", () => {
-        const pos = sopSearch.selectionStart;
         sopSearchQuery = sopSearch.value;
-        renderAdminPanel();
-        const nextEl = root.querySelector("#adm-sop-search");
-        if (nextEl) {
-          nextEl.focus();
-          if (pos != null) nextEl.setSelectionRange(pos, pos);
-        }
+        const q = sopSearchQuery.trim().toLowerCase();
+        root.querySelectorAll(".admin-sop-card").forEach((card) => {
+          const hay = card.dataset.search || "";
+          card.classList.toggle("hidden", Boolean(q && !hay.includes(q)));
+        });
       });
     }
     root.querySelectorAll(".adm-open-sop-btn").forEach((b) => {

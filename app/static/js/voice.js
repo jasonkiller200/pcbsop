@@ -4,7 +4,7 @@
 const SR = typeof window !== "undefined"
   && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
-export function createDictation({ onInterim, onFinal, onState, onUnsupported } = {}) {
+export function createDictation({ onInterim, onFinal, onState, onUnsupported, onError, getLang } = {}) {
   if (!SR) {
     if (onUnsupported) onUnsupported();
     return { supported: false, start() {}, stop() {} };
@@ -24,7 +24,8 @@ export function createDictation({ onInterim, onFinal, onState, onUnsupported } =
   function create() {
     const instance = new SR();
     rec = instance;
-    instance.lang = "zh-TW";
+    const uiLang = typeof getLang === "function" ? getLang() : "zh";
+    instance.lang = uiLang === "en" ? "en-US" : "zh-TW";
     instance.continuous = true;
     instance.interimResults = true;
     instance.onresult = (e) => {
@@ -52,10 +53,14 @@ export function createDictation({ onInterim, onFinal, onState, onUnsupported } =
     };
     instance.onerror = (e) => {
       if (rec !== instance) return;
-      if (e.error === "not-allowed") {
+      const code = e && e.error ? e.error : "unknown";
+      if (code === "not-allowed" || code === "service-not-allowed" || code === "audio-capture" || code === "network") {
         active = false;
         if (onState) onState(false);
         if (onInterim) onInterim("", "");
+      }
+      if (code !== "no-speech" && code !== "aborted" && onError) {
+        onError(code);
       }
     };
   }

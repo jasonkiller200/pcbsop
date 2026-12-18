@@ -113,9 +113,10 @@
     .spec-label { color: #6b7280; font-weight: 600; }
     .photo-wrap { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
     .print-thumb {
-      max-height: 75px;
-      max-width: 100px;
-      object-fit: cover;
+      max-height: 110px;
+      max-width: 140px;
+      object-fit: contain;
+      background: #f9fafb;
       border: 1px solid #d1d5db;
       border-radius: 3px;
     }
@@ -133,12 +134,12 @@
     table.ci-subtable th { background: #f9fafb; }
     .muted { color: #6b7280; }
     @media print {
-      body { background: #ffffff; }
+      body { background: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .print-toolbar { display: none !important; }
       .sheet { max-width: none; margin: 0; padding: 0; border: none; }
       table.sop-table thead { display: table-header-group; }
-      table.sop-table > tbody > tr { break-inside: avoid; page-break-inside: avoid; }
-      .print-thumb { max-height: 65px; max-width: 90px; }
+      .step-warn, .photo-wrap, .ci-subtable tr { break-inside: avoid; page-break-inside: avoid; }
+      .print-thumb { max-height: 96px; max-width: 130px; }
     }
   </style>
 </head>
@@ -240,7 +241,7 @@
                 {% for ci in st.check_items %}
                 <tr>
                   <td>{{ ci.label_zh }}{% if ci.label_en %} / {{ ci.label_en }}{% endif %}</td>
-                  <td>{{ ci.type }}</td>
+                  <td>{% if ci.type == 'bool' %}確認 / Check{% elif ci.type == 'number' %}數值 / Number{% elif ci.type == 'photo' %}拍照 / Photo{% else %}文字 / Text{% endif %}</td>
                   <td>{{ ci.unit or '—' }}</td>
                   <td>
                     {% if ci.min_value is not none or ci.max_value is not none %}

@@ -30,8 +30,9 @@ function registerServiceWorker() {
 
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController || refreshing) return;
-    // 若使用者沒有開啟標註器或確認彈窗，於新 SW 接管時自動重新載入最新介面
+    // 若使用者正在標註、開啟彈窗或有未儲存草稿，避免自動重整造成資料遺失
     if (document.querySelector(".ann-backdrop, .modal-backdrop")) return;
+    if (typeof window.__pcbsopHasUnsavedWork === "function" && window.__pcbsopHasUnsavedWork()) return;
     refreshing = true;
     window.location.reload();
   });
@@ -87,7 +88,7 @@ export async function clearApiCache() {
     const keys = await window.caches.keys();
     await Promise.all(
       keys
-        .filter((k) => k.startsWith("pcbsop-data-"))
+        .filter((k) => k.startsWith("pcbsop-data-") || k.startsWith("pcbsop-media-"))
         .map((k) => window.caches.delete(k))
     );
   } catch {

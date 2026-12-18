@@ -9,9 +9,6 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="PCB SOP">
   <title>PCB 鑽孔機裝配 SOP 系統</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&display=swap">
   <script>
     (function () {
       try {
@@ -37,6 +34,10 @@
   <!-- 登入與自行註冊畫面 -->
   <div id="login-view" class="login-wrap hidden">
     <div class="login-toolbar">
+      <div id="login-lang-switcher" class="login-lang-switcher" role="group" data-i18n-aria-label="langSwitcherLabel" aria-label="介面語言切換">
+        <button type="button" class="lang-btn" data-lang="zh" aria-pressed="true">中</button>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+      </div>
       <button type="button" class="btn-ghost login-theme-btn js-theme-toggle" aria-pressed="false" aria-label="切換深色模式" title="切換深色模式"><span data-icon="moon" data-size="16"></span></button>
     </div>
     <div class="auth-card-shell">

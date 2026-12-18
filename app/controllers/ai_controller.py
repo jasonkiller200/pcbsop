@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, g, jsonify, request
 
 import config
-from app.decorators import check_ai_quota, login_required
+from app.decorators import check_ai_quota, check_write_quota, login_required
 from app.models import sop as sop_model
 from app.models.database import get_db
 
@@ -268,7 +268,10 @@ def list_messages(session_id):
 @bp.delete("/api/ai/sessions/<int:session_id>/messages")
 @login_required
 def clear_messages(session_id):
-    """清空指定對話串的歷史訊息（僅 session 擁有者或 admin 可操作）。"""
+    """清空指定對話串的歷史訊息（僅 session 擁有者或 admin 可操作；到期唯讀不可寫入）。"""
+    ok_w, err_w = check_write_quota(g.user)
+    if not ok_w:
+        return jsonify(error=err_w, code="license_expired"), 403
     with get_db(_db()) as conn:
         sess = conn.execute(
             "SELECT id, sop_id, user_id FROM ai_sessions WHERE id = ?",

@@ -417,10 +417,14 @@ def check_step(db_path: str, work_order_id: int, step_id: int, values: list,
                         num = float(val_str)
                     except ValueError:
                         return None, 400, f"自檢項目「{ci['label_zh']}」須為數值"
+                    if not (num == num and abs(num) != float("inf")):
+                        return None, 400, f"自檢項目「{ci['label_zh']}」須為有限數值"
                     min_v = ci["min_value"]
                     max_v = ci["max_value"]
-                    if min_v is not None and max_v is not None:
-                        passed = 1 if (min_v <= num <= max_v) else 0
+                    if min_v is not None or max_v is not None:
+                        ok_min = (min_v is None) or (num >= min_v)
+                        ok_max = (max_v is None) or (num <= max_v)
+                        passed = 1 if (ok_min and ok_max) else 0
                     else:
                         passed = None
                     evaluated.append({
@@ -579,6 +583,14 @@ def _format_check_cell(ci: dict, cv: dict) -> str:
     return text
 
 
+def _csv_safe(val) -> str:
+    """防止 Excel CSV 公式注入（= / + / - / @ / Tab / CR 開頭加單引號前綴）。"""
+    s = "" if val is None else str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
 def build_work_order_csv(detail: dict) -> bytes:
     """產出 UTF-8 帶 BOM 的工單 CSV（每步一列、動態自檢欄、NG 標記）。"""
     # 收集該修訂全部自檢項目（依步驟 seq、項目 seq 順序）
@@ -599,7 +611,7 @@ def build_work_order_csv(detail: dict) -> bytes:
         "步驟序",
         "步驟標題",
         "核對時間",
-        *[ci["label_zh"] for ci in all_check_items],
+        *[_csv_safe(ci["label_zh"]) for ci in all_check_items],
         "結論",
         "備註",
     ]
@@ -610,20 +622,20 @@ def build_work_order_csv(detail: dict) -> bytes:
         dynamic_cells = []
         for ci in all_check_items:
             cv = cv_map.get(ci["id"])
-            dynamic_cells.append(_format_check_cell(ci, cv) if cv else "")
+            dynamic_cells.append(_csv_safe(_format_check_cell(ci, cv)) if cv else "")
 
         writer.writerow([
             detail["id"],
-            detail.get("unit_serial") or "",
-            detail.get("sop_title_zh") or "",
+            _csv_safe(detail.get("unit_serial") or ""),
+            _csv_safe(detail.get("sop_title_zh") or ""),
             f"v{detail.get('revision', '')}",
-            detail.get("operator_name") or "",
+            _csv_safe(detail.get("operator_name") or ""),
             st["seq"],
-            st.get("title_zh") or "",
+            _csv_safe(st.get("title_zh") or ""),
             st.get("checked_at") or "",
             *dynamic_cells,
-            detail.get("status") or "",
-            detail.get("note") or "",
+            _csv_safe(detail.get("status") or ""),
+            _csv_safe(detail.get("note") or ""),
         ])
 
     return ("\ufeff" + buf.getvalue()).encode("utf-8")

@@ -273,8 +273,8 @@ def test_number_tolerance_and_single_sided_and_text(client):
     res_high, ci = _run_with_val("0.85")
     assert res_high[ci["孔徑"]]["passed"] == 0
     assert res_high[ci["孔徑"]]["value_text"] == "0.85"
-    # 單邊無限制與 text → passed=None
-    assert res_high[ci["單邊扭力"]]["passed"] is None
+    # 單邊上限/下限（min=10.0, 實測 5.0）→ passed=0 (NG)；text → passed=None
+    assert res_high[ci["單邊扭力"]]["passed"] == 0
     assert res_high[ci["備註文字"]]["passed"] is None
 
     # 超下限（< 0.78）→ passed=0

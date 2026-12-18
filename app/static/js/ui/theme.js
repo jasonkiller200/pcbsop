@@ -7,8 +7,8 @@ import { icon } from "../icons.js";
 import { t } from "./i18n.js";
 
 const STORAGE_THEME_KEY = "pcbsop_theme";
-const THEME_COLOR_LIGHT = "#0f172a";
-const THEME_COLOR_DARK = "#070b14";
+const THEME_COLOR_LIGHT = "#141415";
+const THEME_COLOR_DARK = "#0f0f10";
 
 export function getTheme() {
   if (typeof document !== "undefined") {
