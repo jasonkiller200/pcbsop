@@ -68,6 +68,7 @@ function getCheckTypes() {
 }
 
 function buildCheckRowHtml(item = {}) {
+  const isEn = getLang() === "en";
   const opts = getCheckTypes()
     .map(
       (ct) =>
@@ -75,10 +76,18 @@ function buildCheckRowHtml(item = {}) {
     )
     .join("");
   const reqChecked = item.required === undefined || item.required === null ? true : Boolean(item.required);
+  const zhVal = item.label_zh || "";
+  const enVal = item.label_en || "";
+  const nameCellHtml = isEn
+    ? `<input type="text" class="ci-label-en" value="${escapeHtml(enVal)}" aria-label="${escapeHtml(t("checkColLabelEn"))}" placeholder="${escapeHtml(t("checkLabelEnPlaceholder"))}">` +
+      `<input type="hidden" class="ci-label-zh" value="${escapeHtml(zhVal)}">` +
+      (zhVal ? `<span class="ci-translated-hint" title="${escapeHtml(zhVal)}">ZH: ${escapeHtml(zhVal)}</span>` : "")
+    : `<input type="text" class="ci-label-zh" value="${escapeHtml(zhVal)}" aria-label="${escapeHtml(t("checkColLabelZh"))}" placeholder="${escapeHtml(t("checkLabelZhPlaceholder"))}">` +
+      `<input type="hidden" class="ci-label-en" value="${escapeHtml(enVal)}">` +
+      (enVal ? `<span class="ci-translated-hint" title="${escapeHtml(enVal)}">EN: ${escapeHtml(enVal)}</span>` : "");
   return `
     <tr class="check-item-row">
-      <td><input type="text" class="ci-label-zh" value="${escapeHtml(item.label_zh || "")}" aria-label="${escapeHtml(t("checkColLabelZh"))}" placeholder="${escapeHtml(t("checkLabelZhPlaceholder"))}"></td>
-      <td><input type="text" class="ci-label-en" value="${escapeHtml(item.label_en || "")}" aria-label="${escapeHtml(t("checkColLabelEn"))}" placeholder="${escapeHtml(t("checkLabelEnPlaceholder"))}"></td>
+      <td class="col-label">${nameCellHtml}</td>
       <td class="col-type"><select class="ci-type" aria-label="${escapeHtml(t("checkColType"))}">${opts}</select></td>
       <td class="col-unit"><input type="text" class="ci-unit" value="${escapeHtml(item.unit || "")}" aria-label="${escapeHtml(t("checkColUnit"))}" placeholder="mm"></td>
       <td class="col-num"><input type="number" step="any" class="ci-min" value="${item.min_value ?? ""}" aria-label="${escapeHtml(t("checkColMin"))}"></td>
@@ -392,8 +401,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
         <table class="check-table">
           <thead>
             <tr>
-              <th>${escapeHtml(t("checkColLabelZh"))}</th>
-              <th>${escapeHtml(t("checkColLabelEn"))}</th>
+              <th class="col-label">${escapeHtml(t(defaultEn ? "checkColLabelEn" : "checkColLabelZh"))}</th>
               <th class="col-type">${escapeHtml(t("checkColType"))}</th>
               <th class="col-unit">${escapeHtml(t("checkColUnit"))}</th>
               <th class="col-num">${escapeHtml(t("checkColMin"))}</th>
@@ -642,7 +650,7 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
     wireRowDelete(tr);
     tbody.appendChild(tr);
     updateDirtyIndicator(pane);
-    tr.querySelector(".ci-label-zh").focus();
+    (getLang() === "en" ? tr.querySelector(".ci-label-en") : tr.querySelector(".ci-label-zh")).focus();
   });
 
   pane.addEventListener("input", () => updateDirtyIndicator(pane));
@@ -708,9 +716,19 @@ export function renderStepEditor(step, { onStepUpdated, onOpenLightbox, showToas
       ciSaveBtn.disabled = true;
       if (ciTranslateLabel) ciTranslateLabel.textContent = t("translatingCheckItemsBtn");
       try {
+        const stepContext = {
+          title_zh: pane.querySelector("#ed-title-zh")?.value?.trim() || "",
+          title_en: pane.querySelector("#ed-title-en")?.value?.trim() || "",
+          content_zh: pane.querySelector("#ed-content-zh")?.value || "",
+          content_en: pane.querySelector("#ed-content-en")?.value || "",
+          warnings_zh: pane.querySelector("#ed-warnings-zh")?.value || "",
+          warnings_en: pane.querySelector("#ed-warnings-en")?.value || "",
+          tool: pane.querySelector("#ed-tool")?.value?.trim() || "",
+          spec: pane.querySelector("#ed-spec")?.value?.trim() || "",
+        };
         const res = await api(`/api/steps/${step.id}/check-items/translate`, {
           method: "POST",
-          body: { items, ui_lang: getLang() },
+          body: { items, ui_lang: getLang(), step_context: stepContext },
         });
         step.check_items = res.items || [];
         tbody.innerHTML = step.check_items.map((ci) => buildCheckRowHtml(ci)).join("");

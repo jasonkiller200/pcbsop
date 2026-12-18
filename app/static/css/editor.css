@@ -479,7 +479,7 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
-  min-width: 640px;
+  min-width: 520px;
 }
 .check-table th,
 .check-table td {
@@ -508,6 +508,20 @@
 .check-table input[type="number"] {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+.check-table .col-label {
+  min-width: 180px;
+}
+.ci-translated-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
 }
 .check-table .col-num { width: 74px; }
 .check-table .col-unit { width: 72px; }

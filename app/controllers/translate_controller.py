@@ -160,10 +160,10 @@ RELEASE_NOTE_EN_SYSTEM_PROMPT = (
 
 CHECK_ITEMS_TRANSLATE_SYSTEM_PROMPT = (
     "你是精密機械與 PCB 鑽孔機裝配 SOP 的專業繁中→英文檢驗表翻譯專家。\n"
-    "任務：將整張步驟自檢項目的中文名稱（label_zh）翻譯為精簡、專業、道地的國際工程英文檢驗項名稱（label_en）。\n"
+    "任務：結合該步驟的完整作業內容（標題、作業說明、安全／品質警告、使用工具、規格公差），將自檢項目的中文名稱（label_zh）翻譯為最精準、精簡、道地的國際工程英文檢驗項名稱（label_en）。\n"
     "翻譯準則：\n"
-    "1. 先消化現場口語或台式機械行話（例：打錶、偏擺、止付、華司、1條=0.01 mm），再輸出簡潔英文檢驗標題（如 Hole diameter, Spindle runout, Visual inspection, Torque verification）。\n"
-    "2. 參考每個項目的 type、unit、min_value、max_value 與 context.glossary_zh_to_en，確保術語精準且與整份 SOP 譯名一致。\n"
+    "1. 必須參考 step_title_zh、step_content_zh、step_warnings_zh、tool、spec 的作業上下文來消除簡寫歧義（例：主軸安裝步驟中的「偏擺」→ Spindle runout；M4 鎖附步驟中的「扭力」→ M4 bolt torque；打錶／止付／華司／1條=0.01 mm 等台式機械行話轉為標準工程英文）。\n"
+    "2. 同時參考每個項目的 type、unit、min_value、max_value 與 context.glossary_zh_to_en，確保術語精準且與整份 SOP 譯名一致。\n"
     "3. 嚴格保留所有料號、螺絲規格（如 M4、M6）、數值與單位，不可遺漏或竄改。\n"
     "4. 輸出的 check_labels_en 陣列元素數量與順序必須與輸入 check_items 完全一致。\n"
     '僅輸出合法 JSON 物件：{"check_labels_en": ["..."]}'
@@ -171,10 +171,10 @@ CHECK_ITEMS_TRANSLATE_SYSTEM_PROMPT = (
 
 CHECK_ITEMS_REVERSE_SYSTEM_PROMPT = (
     "你是精密機械與 PCB 鑽孔機裝配 SOP 的專業英文→繁體中文（台灣機械廠慣用語）檢驗表翻譯專家。\n"
-    "任務：將英文自檢項目名稱（label_en）翻譯為精簡、專業的繁體中文檢驗項名稱（label_zh）。\n"
+    "任務：結合該步驟的完整作業內容（標題、作業說明、安全／品質警告、使用工具、規格公差），將英文自檢項目名稱（label_en）翻譯為最精準、精簡、符合台灣機械廠現場習慣的繁體中文檢驗項名稱（label_zh）。\n"
     "翻譯準則：\n"
-    "1. 優先採用 context.glossary_en_to_zh 的台灣精密機械標準術語（例：Spindle runout→主軸偏擺、Hole diameter→孔徑、Visual inspection→外觀檢查、Torque verification→扭力確認）。\n"
-    "2. 參考每個項目的 type、unit、min_value、max_value，確保中文簡潔易讀。\n"
+    "1. 必須參考 step_title_en、step_content_en、step_warnings_en、tool、spec 的作業上下文，並優先採用 context.glossary_en_to_zh 的台灣精密機械標準術語（例：Spindle runout→主軸偏擺、Hole diameter→孔徑、Visual inspection→外觀檢查、Torque verification→扭力確認）。\n"
+    "2. 同時參考每個項目的 type、unit、min_value、max_value，確保中文簡潔易讀。\n"
     "3. 嚴格保留所有料號、螺絲規格（如 M4、M6）、數值與單位，不可遺漏或竄改。\n"
     "4. 輸出的 check_labels_zh 陣列元素數量與順序必須與輸入 check_items 完全一致。\n"
     '僅輸出合法 JSON 物件：{"check_labels_zh": ["..."]}'
@@ -755,13 +755,15 @@ def _clean_check_items_payload(raw_items: list) -> list:
 
 
 def _call_check_items_llm(sop: dict, step: dict, ctx: dict, subset: list, direction: str) -> list:
-    """呼叫 LLM 批次翻譯指定方向（zh2en 或 en2zh）的自檢項目子集，回傳翻譯後字串陣列。"""
+    """呼叫 LLM 批次翻譯指定方向（zh2en 或 en2zh）的自檢項目子集，結合完整作業內容提供最優化翻譯。"""
     if direction == "en2zh":
         texts = " ".join((ci.get("label_en") or "") for ci in subset)
         sub_ctx = dict(ctx)
         sub_ctx["glossary_en_to_zh"] = _match_reverse_glossary(
             sop.get("title_en") if sop else "",
             step.get("title_en") or "",
+            step.get("content_en") or "",
+            step.get("warnings_en") or "",
             step.get("tool") or "",
             step.get("spec") or "",
             texts,
@@ -769,6 +771,12 @@ def _call_check_items_llm(sop: dict, step: dict, ctx: dict, subset: list, direct
         user_obj = {
             "step_title_zh": step.get("title_zh") or "",
             "step_title_en": step.get("title_en") or "",
+            "step_content_zh": step.get("content_zh") or "",
+            "step_content_en": step.get("content_en") or "",
+            "step_warnings_zh": step.get("warnings_zh") or "",
+            "step_warnings_en": step.get("warnings_en") or "",
+            "tool": step.get("tool") or "",
+            "spec": step.get("spec") or "",
             "check_items": [
                 {
                     "label_en": ci["label_en"],
@@ -789,6 +797,8 @@ def _call_check_items_llm(sop: dict, step: dict, ctx: dict, subset: list, direct
         sub_ctx["glossary_zh_to_en"] = _match_glossary(
             sop.get("title_zh") if sop else "",
             step.get("title_zh") or "",
+            step.get("content_zh") or "",
+            step.get("warnings_zh") or "",
             step.get("tool") or "",
             step.get("spec") or "",
             texts,
@@ -796,6 +806,12 @@ def _call_check_items_llm(sop: dict, step: dict, ctx: dict, subset: list, direct
         user_obj = {
             "step_title_zh": step.get("title_zh") or "",
             "step_title_en": step.get("title_en") or "",
+            "step_content_zh": step.get("content_zh") or "",
+            "step_content_en": step.get("content_en") or "",
+            "step_warnings_zh": step.get("warnings_zh") or "",
+            "step_warnings_en": step.get("warnings_en") or "",
+            "tool": step.get("tool") or "",
+            "spec": step.get("spec") or "",
             "check_items": [
                 {
                     "label_zh": ci["label_zh"],
@@ -844,8 +860,16 @@ def translate_check_items_record(
     user_id: int = None,
     direction: str = "auto",
     ui_lang: str = None,
+    step_context: dict = None,
 ) -> list:
-    """使用 AI 一鍵雙向翻譯整張自檢項目表（支援中英混填、自動判斷方向，並一併儲存）。"""
+    """使用 AI 一鍵雙向翻譯整張自檢項目表（結合步驟作業內容提供最優化翻譯，並一併儲存）。"""
+    effective_step = dict(step)
+    if isinstance(step_context, dict):
+        for k in ("title_zh", "title_en", "content_zh", "content_en", "warnings_zh", "warnings_en", "tool", "spec"):
+            val = step_context.get(k)
+            if isinstance(val, str) and val.strip():
+                effective_step[k] = val.strip()
+
     if items is not None:
         target_items = _clean_check_items_payload(items)
     else:
@@ -882,13 +906,13 @@ def translate_check_items_record(
                 else:
                     zh2en_indices.append(idx)
 
-    sop, ctx = _build_sop_context(db_path, step)
+    sop, ctx = _build_sop_context(db_path, effective_step)
     en_updates = []
     zh_updates = []
 
     if zh2en_indices:
         subset = [target_items[i] for i in zh2en_indices]
-        out_en = _call_check_items_llm(sop, step, ctx, subset, "zh2en")
+        out_en = _call_check_items_llm(sop, effective_step, ctx, subset, "zh2en")
         for idx, lbl in zip(zh2en_indices, out_en):
             target_items[idx]["label_en"] = lbl
             if target_items[idx].get("id") is not None:
@@ -896,7 +920,7 @@ def translate_check_items_record(
 
     if en2zh_indices:
         subset = [target_items[i] for i in en2zh_indices]
-        out_zh = _call_check_items_llm(sop, step, ctx, subset, "en2zh")
+        out_zh = _call_check_items_llm(sop, effective_step, ctx, subset, "en2zh")
         for idx, lbl in zip(en2zh_indices, out_zh):
             target_items[idx]["label_zh"] = lbl
             if target_items[idx].get("id") is not None:
@@ -929,9 +953,16 @@ def translate_check_items(step_id):
     raw_items = data.get("items") if "items" in data else None
     direction = str(data.get("direction") or "auto").strip().lower()
     ui_lang = str(data.get("ui_lang") or "").strip().lower() or None
+    step_context = data.get("step_context") if isinstance(data.get("step_context"), dict) else None
     try:
         saved = translate_check_items_record(
-            _db(), step, items=raw_items, user_id=g.user["id"], direction=direction, ui_lang=ui_lang
+            _db(),
+            step,
+            items=raw_items,
+            user_id=g.user["id"],
+            direction=direction,
+            ui_lang=ui_lang,
+            step_context=step_context,
         )
     except ValueError as e:
         return jsonify(error=str(e)), 400
